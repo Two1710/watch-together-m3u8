@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import { createHlsProxyHandler } from './hlsProxy.js';
+import { createMovieApiClient } from './movieApi.js';
 import {
   DEMO_STREAMS,
   RoomManager,
@@ -23,7 +24,10 @@ const ALLOWED_REACTIONS = new Set(['🔥', '😂', '😱', '❤️', '👏', '�
 const HEARTBEAT_INTERVAL_MS = 25000;
 const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
 
-export function createAppServer({ enableProxy = process.env.ENABLE_HLS_PROXY !== 'false' } = {}) {
+export function createAppServer({
+  enableProxy = process.env.ENABLE_HLS_PROXY !== 'false',
+  movieApi = createMovieApiClient(),
+} = {}) {
   const app = express();
   const roomManager = new RoomManager();
 
@@ -68,6 +72,46 @@ export function createAppServer({ enableProxy = process.env.ENABLE_HLS_PROXY !==
       demoStreams: DEMO_STREAMS,
       publicRooms: roomManager.listPublicRooms(),
     });
+  });
+
+  // KKPhim / PhimAPI catalog routes
+  app.get('/api/movies/latest', async (req, res) => {
+    try {
+      const page = Number(req.query.page) || 1;
+      const items = await movieApi.getLatestMovies({ page });
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      res.json({ items });
+    } catch (err) {
+      res.status(502).json({ error: err?.message || 'Không thể tải danh sách phim mới.' });
+    }
+  });
+
+  app.get('/api/movies/search', async (req, res) => {
+    const q = String(req.query.q || req.query.keyword || '').trim();
+    if (!q) {
+      res.json({ items: [] });
+      return;
+    }
+    try {
+      const limit = Number(req.query.limit) || 12;
+      const page = Number(req.query.page) || 1;
+      const items = await movieApi.searchMovies(q, { limit, page });
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      res.json({ items });
+    } catch (err) {
+      res.status(502).json({ error: err?.message || 'Không thể tìm phim lúc này.' });
+    }
+  });
+
+  app.get('/api/movies/:slug', async (req, res) => {
+    try {
+      const detail = await movieApi.getMovieDetail(req.params.slug);
+      res.setHeader('Cache-Control', 'public, max-age=180');
+      res.json(detail);
+    } catch (err) {
+      const status = err?.message?.includes('Slug') ? 400 : 502;
+      res.status(status).json({ error: err?.message || 'Không thể tải danh sách tập phim.' });
+    }
   });
 
   // Check if a room exists before joining (e.g. to show passcode prompt)
@@ -314,6 +358,9 @@ export function createAppServer({ enableProxy = process.env.ENABLE_HLS_PROXY !==
             } else if (action === 'load_stream') {
               patch.streamUrl = msg.streamUrl;
               patch.streamTitle = msg.streamTitle;
+              patch.movieSlug = msg.movieSlug || '';
+              patch.serverName = msg.serverName || '';
+              patch.episodeName = msg.episodeName || '';
               patch.useProxy = Boolean(msg.useProxy);
               patch.anchorTime = 0;
               patch.isPlaying = Boolean(msg.autoPlay);

@@ -13,6 +13,11 @@ import {
   validatePublicHttpUrl,
 } from '../src/hlsProxy.js';
 import { RoomManager, unwrapStreamUrl } from '../src/roomManager.js';
+import {
+  normalizeImageUrl,
+  normalizeMovieDetailPayload,
+  normalizeMovieListPayload,
+} from '../src/movieApi.js';
 import { createAppServer } from '../src/server.js';
 import { convertSrtToVtt, unwrapStreamUrl as unwrapClientStreamUrl } from '../public/js/player.js';
 
@@ -304,6 +309,100 @@ async function run() {
         hostWs.close();
         guestWs.close();
       }
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  // 6. KKPhim / PhimAPI payload normalization & HTTP route integration
+  await test('movieApi: normalizes KKPhim search, latest, and episode detail payloads + routes', async () => {
+    assert.equal(
+      normalizeImageUrl('upload/vod/a.jpg', 'https://phimimg.com'),
+      'https://phimimg.com/upload/vod/a.jpg'
+    );
+    assert.equal(
+      normalizeImageUrl('https://phimimg.com/full.webp'),
+      'https://phimimg.com/full.webp'
+    );
+
+    const list = normalizeMovieListPayload({
+      status: true,
+      data: {
+        APP_DOMAIN_CDN_IMAGE: 'https://phimimg.com',
+        items: [
+          {
+            slug: 'avengers-endgame',
+            name: 'Biệt Đội Siêu Anh Hùng',
+            origin_name: 'Avengers: Endgame',
+            year: 2019,
+            quality: 'FHD',
+            lang: 'Vietsub',
+            episode_current: 'Full',
+            poster_url: 'upload/vod/avengers.jpg',
+          },
+        ],
+      },
+    });
+    assert.equal(list.length, 1);
+    assert.equal(list[0].poster, 'https://phimimg.com/upload/vod/avengers.jpg');
+
+    const detail = normalizeMovieDetailPayload({
+      status: true,
+      movie: {
+        slug: 'dao-hai-tac',
+        name: 'Đảo Hải Tặc',
+        origin_name: 'One Piece',
+        year: 1999,
+        poster_url: 'https://phimimg.com/op.jpg',
+      },
+      episodes: [
+        {
+          server_name: '#Hà Nội (Vietsub)',
+          server_data: [
+            {
+              name: 'Tập 01',
+              slug: 'tap-01',
+              link_m3u8: 'https://a.kvp1226.com/op/ep1/index.m3u8',
+            },
+            {
+              name: 'Tập 02',
+              slug: 'tap-02',
+              link_embed: 'https://player.phimapi.com/player/?url=https://a.kvp1226.com/op/ep2/index.m3u8',
+            },
+          ],
+        },
+      ],
+    });
+    assert.equal(detail.servers.length, 1);
+    assert.equal(detail.servers[0].episodes.length, 2);
+    assert.equal(detail.servers[0].episodes[1].m3u8, 'https://a.kvp1226.com/op/ep2/index.m3u8');
+
+    // Verify /api/movies/* routes with stubbed client
+    const stubMovieApi = {
+      async getLatestMovies() {
+        return list;
+      },
+      async searchMovies(q) {
+        return q === 'avengers' ? list : [];
+      },
+      async getMovieDetail(slug) {
+        if (!/^[a-z0-9-]+$/i.test(slug)) throw new Error('Slug phim không hợp lệ.');
+        return detail;
+      },
+    };
+    const { server } = createAppServer({ enableProxy: true, movieApi: stubMovieApi });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    try {
+      const searchRes = await fetch(`http://127.0.0.1:${port}/api/movies/search?q=avengers`);
+      assert.equal(searchRes.status, 200);
+      const searchData = await searchRes.json();
+      assert.equal(searchData.items[0].slug, 'avengers-endgame');
+
+      const detailRes = await fetch(`http://127.0.0.1:${port}/api/movies/dao-hai-tac`);
+      assert.equal(detailRes.status, 200);
+      const detailData = await detailRes.json();
+      assert.equal(detailData.servers[0].episodes[0].name, 'Tập 01');
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }

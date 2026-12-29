@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Rạp Chung — Xem Phim Cùng Nhau</title>
-  <meta name="description" content="Xem phim chung đồng bộ theo thời gian thực từ link video .m3u8." />
+  <meta name="description" content="Tìm phim và xem chung đồng bộ theo thời gian thực cùng bạn bè." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23e5a93c'/%3E%3Cpolygon points='12,9 24,16 12,23' fill='%23141008'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=4" />
+  <link rel="stylesheet" href="/css/style.css?v=5" />
   <script defer src="/vendor/hls.min.js"></script>
-  <script type="module" src="/js/app.js?v=4"></script>
+  <script type="module" src="/js/app.js?v=5"></script>
 </head>
 <body>
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
@@ -29,7 +29,7 @@
     <main class="lobby-center">
       <div class="hero-copy">
         <h1>Xem phim chung, cùng một nhịp.</h1>
-        <p>Tạo phòng trong vài giây, gửi link cho bạn bè và thưởng thức trọn vẹn từng khung hình.</p>
+        <p>Tìm phim ngay tại rạp, tạo phòng trong vài giây và xem đồng bộ từng khung hình cùng bạn bè.</p>
       </div>
 
       <section class="auth-card" aria-label="Tạo hoặc tham gia phòng chiếu">
@@ -42,7 +42,7 @@
           </button>
         </div>
 
-        <!-- Create Room: ONLY Room Name, Username, Video Link -->
+        <!-- Create Room: ONLY Room Name, Username, Movie Search -->
         <form id="createRoomForm" class="card-form active">
           <div class="field">
             <label for="createRoomName">Tên phòng</label>
@@ -54,9 +54,26 @@
             <input id="createDisplayName" type="text" maxlength="32" placeholder="Nhập tên hiển thị của bạn" required />
           </div>
 
-          <div class="field">
-            <label for="createStreamUrl">Link video</label>
-            <input id="createStreamUrl" type="url" placeholder="Dán link .m3u8 hoặc link player…" required />
+          <div class="field search-field">
+            <label for="createMovieSearch">Tìm phim</label>
+            <div class="search-box-wrap">
+              <input id="createMovieSearch" type="search" autocomplete="off" placeholder="Gõ tên phim để tìm (hoặc dán link .m3u8)…" />
+              <div id="createSearchDropdown" class="search-dropdown hidden" role="listbox"></div>
+            </div>
+
+            <!-- Selected movie preview + episode picker -->
+            <div id="createSelectedMovie" class="selected-movie hidden">
+              <img id="createSelectedPoster" class="selected-poster" alt="" />
+              <div class="selected-meta">
+                <strong id="createSelectedTitle" class="selected-title"></strong>
+                <span id="createSelectedSub" class="selected-sub"></span>
+                <div id="createEpisodePickers" class="selected-pickers hidden">
+                  <select id="createServerSelect" aria-label="Chọn server"></select>
+                  <select id="createEpisodeSelect" aria-label="Chọn tập"></select>
+                </div>
+              </div>
+              <button id="clearCreateMovieBtn" type="button" class="icon-clear" title="Chọn phim khác">✕</button>
+            </div>
           </div>
 
           <button id="createRoomBtn" type="submit" class="btn btn-primary btn-full">
@@ -123,8 +140,8 @@
 
           <div id="emptyStreamOverlay" class="video-overlay hidden">
             <div class="overlay-card">
-              <p class="overlay-title">Chưa có link video</p>
-              <p class="overlay-desc">Dán link video <code>.m3u8</code> vào thanh bên dưới để bắt đầu chiếu.</p>
+              <p class="overlay-title">Chưa chọn phim</p>
+              <p class="overlay-desc">Tìm phim ở thanh tìm kiếm bên dưới để bắt đầu chiếu cho cả phòng.</p>
             </div>
           </div>
 
@@ -146,14 +163,21 @@
           </div>
         </div>
 
-        <!-- Stream Switcher + Minimal Utilities -->
+        <!-- Movie Search + Player Controls -->
         <div class="stage-toolbar">
-          <form id="loadStreamForm" class="quick-source-form">
-            <input id="roomStreamUrlInput" type="url" placeholder="Dán link video .m3u8 khác để đổi phim cho cả phòng…" required />
-            <button id="loadNowBtn" type="submit" class="btn btn-primary btn-sm">Đổi phim</button>
-          </form>
+          <div class="room-search-row">
+            <div class="search-box-wrap">
+              <input id="roomMovieSearch" type="search" autocomplete="off" placeholder="Tìm phim khác để chiếu cho cả phòng (hoặc dán link .m3u8)…" />
+              <div id="roomSearchDropdown" class="search-dropdown hidden" role="listbox"></div>
+            </div>
+          </div>
 
           <div class="toolbar-meta">
+            <div class="now-playing-info">
+              <span class="now-label">Đang chiếu</span>
+              <strong id="nowPlayingLabel" class="now-title">Chưa chọn phim</strong>
+            </div>
+
             <div class="utility-controls">
               <label class="inline-select">
                 <span>Chất lượng</span>
@@ -196,6 +220,15 @@
             </div>
           </div>
         </div>
+
+        <!-- Synced Episode & Server Selector (shown when a KKPhim movie is loaded) -->
+        <section id="episodePanel" class="episode-panel hidden" aria-label="Chọn tập phim">
+          <div class="episode-panel-head">
+            <span class="episode-heading">Danh sách tập</span>
+            <div id="roomServerTabs" class="server-tabs"></div>
+          </div>
+          <div id="roomEpisodeGrid" class="episode-grid"></div>
+        </section>
       </section>
 
       <!-- Clean Right Sidebar -->

@@ -134,6 +134,9 @@ export class RoomManager {
     name,
     streamUrl,
     streamTitle,
+    movieSlug = '',
+    serverName = '',
+    episodeName = '',
     useProxy = false,
     hostControlOnly = false,
     passcode = '',
@@ -178,6 +181,9 @@ export class RoomManager {
       playback: {
         streamUrl: safeUrl,
         streamTitle: safeStreamTitle,
+        movieSlug: sanitizeText(movieSlug, 160, ''),
+        serverName: sanitizeText(serverName, 80, ''),
+        episodeName: sanitizeText(episodeName, 80, ''),
         useProxy: Boolean(useProxy),
         isPlaying: false,
         anchorTime: 0,
@@ -312,6 +318,9 @@ export class RoomManager {
       }
       room.playback.streamUrl = nextUrl;
       room.playback.streamTitle = sanitizeText(patch.streamTitle, 120, 'Nguồn phát hiện tại');
+      room.playback.movieSlug = sanitizeText(patch.movieSlug, 160, '');
+      room.playback.serverName = sanitizeText(patch.serverName, 80, '');
+      room.playback.episodeName = sanitizeText(patch.episodeName, 80, '');
       room.playback.useProxy = Boolean(patch.useProxy);
       room.playback.anchorTime = sanitizeMediaTime(patch.anchorTime ?? 0);
       room.playback.anchorServerMs = now;
