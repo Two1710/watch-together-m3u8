@@ -41,6 +41,7 @@ export function createAppServer({ enableProxy = process.env.ENABLE_HLS_PROXY !==
 
   // Share single-source-of-truth playback sync math with browser client
   app.get('/js/syncMath.js', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.type('application/javascript; charset=utf-8');
     res.sendFile(SYNC_MATH_FILE);
   });
@@ -101,11 +102,20 @@ export function createAppServer({ enableProxy = process.env.ENABLE_HLS_PROXY !==
   // Optional SSRF-hardened HLS CORS proxy
   app.get('/api/hls-proxy', createHlsProxyHandler({ enabled: enableProxy }));
 
-  // Static frontend assets
-  app.use(express.static(PUBLIC_DIR, { maxAge: '5m' }));
+  // Static frontend assets — disable aggressive caching so deploys never mix old JS/CSS with new HTML
+  app.use(
+    express.static(PUBLIC_DIR, {
+      maxAge: 0,
+      etag: true,
+      setHeaders(res) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      },
+    })
+  );
 
   // Support clean shareable URLs like /room/ABC123
   app.get('/room/:code', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
   });
 

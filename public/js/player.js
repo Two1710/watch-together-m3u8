@@ -192,10 +192,24 @@ export class HlsCinemaPlayer {
 
     // Native HLS fallback (Safari / iOS)
     if (this.video.canPlayType('application/vnd.apple.mpegurl')) {
-      this.video.src = resolvedUrl;
+      const onNativeError = () => {
+        if (!this.currentUseProxy && !this.autoProxyRetried && this.callbacks.onAutoProxyFallback) {
+          this.autoProxyRetried = true;
+          this.callbacks.onAutoProxyFallback(this.currentUrl);
+          this.load(this.currentUrl, { useProxy: true, startPosition });
+          return;
+        }
+        this.callbacks.onError?.({
+          message: 'Không tải được nguồn video trên trình duyệt này. Kiểm tra lại link .m3u8.',
+          suggestProxy: !this.currentUseProxy,
+        });
+      };
+
+      this.video.addEventListener('error', onNativeError, { once: true });
       this.video.addEventListener(
         'loadedmetadata',
         () => {
+          this.video.removeEventListener('error', onNativeError);
           if (startPosition > 0 && Number.isFinite(this.video.duration)) {
             this.video.currentTime = Math.min(startPosition, this.video.duration);
           }
@@ -204,6 +218,8 @@ export class HlsCinemaPlayer {
         },
         { once: true }
       );
+      this.video.src = resolvedUrl;
+      this.video.load();
       return;
     }
 

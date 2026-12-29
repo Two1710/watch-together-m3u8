@@ -1,6 +1,6 @@
-import { computeTargetTime, evaluateDriftCorrection } from '/js/syncMath.js';
-import { HlsCinemaPlayer, unwrapStreamUrl } from '/js/player.js';
-import { RoomSyncClient } from '/js/sync.js';
+import { computeTargetTime, evaluateDriftCorrection } from '/js/syncMath.js?v=3';
+import { HlsCinemaPlayer, unwrapStreamUrl } from '/js/player.js?v=3';
+import { RoomSyncClient } from '/js/sync.js?v=3';
 
 const STORAGE_NAME_KEY = 'rapchung_display_name';
 
