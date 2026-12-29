@@ -1,0 +1,19 @@
+{
+  "name": "watch-together-m3u8",
+  "version": "1.0.0",
+  "description": "Web xem phim chung theo thời gian thực phát từ nguồn HLS (.m3u8), tối ưu deploy trên Render.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node tests/run-tests.mjs"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "hls.js": "^1.5.20",
+    "ws": "^8.18.0"
+  }
+}

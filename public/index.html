@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rạp Chung — Xem Phim M3U8 Cùng Nhau</title>
+  <meta name="description" content="Xem phim chung theo thời gian thực từ nguồn HLS (.m3u8), đồng bộ phát/tạm dừng/tua, hỗ trợ phụ đề SRT/VTT, danh sách tập và chat trực tiếp." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/style.css" />
+  <script defer src="/vendor/hls.min.js"></script>
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- ================= LOBBY VIEW ================= -->
+  <div id="lobbyView" class="lobby-shell">
+    <header class="lobby-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div>
+          <span class="brand-title">Rạp Chung</span>
+          <span class="brand-sub">HLS / M3U8 Watch Party</span>
+        </div>
+      </div>
+      <div class="header-meta">
+        <span id="lobbyConnectionStatus" class="status-pill status-neutral">Đang kết nối máy chủ…</span>
+      </div>
+    </header>
+
+    <main class="lobby-main">
+      <section class="lobby-intro">
+        <h1>Xem phim chung đồng bộ từng giây từ link <code>.m3u8</code></h1>
+        <p class="lead">
+          Tạo phòng trong một chạm, gửi link cho bạn bè vào xem cùng lúc. Tự động giữ nhịp phát/tạm dừng/tua, hỗ trợ phụ đề rời, chọn chất lượng và proxy vượt CORS.
+        </p>
+      </section>
+
+      <div class="lobby-grid">
+        <!-- Create Room Card -->
+        <section class="panel" aria-labelledby="createRoomHeading">
+          <div class="panel-head">
+            <h2 id="createRoomHeading">Tạo phòng chiếu mới</h2>
+            <span class="panel-hint">Bạn sẽ là chủ phòng</span>
+          </div>
+
+          <form id="createRoomForm" class="stack-form">
+            <div class="field-row">
+              <div class="field">
+                <label for="createDisplayName">Tên hiển thị của bạn</label>
+                <input id="createDisplayName" type="text" maxlength="32" placeholder="VD: Minh, Hùng…" required />
+              </div>
+              <div class="field">
+                <label for="createRoomName">Tên phòng (tuỳ chọn)</label>
+                <input id="createRoomName" type="text" maxlength="80" placeholder="VD: Đêm phim cuối tuần" />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="createStreamUrl">Link nguồn <code>.m3u8</code> (có thể dán sau)</label>
+              <input id="createStreamUrl" type="url" placeholder="https://example.com/playlist.m3u8" />
+              <div id="demoStreamList" class="chip-row" aria-label="Nguồn mẫu để thử nhanh"></div>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="createStreamTitle">Tên phim / Tập (tuỳ chọn)</label>
+                <input id="createStreamTitle" type="text" maxlength="120" placeholder="VD: Tập 1 — Khởi đầu" />
+              </div>
+              <div class="field">
+                <label for="createPasscode">Mật khẩu phòng (để trống nếu mở)</label>
+                <input id="createPasscode" type="password" maxlength="32" placeholder="Không bắt buộc" autocomplete="new-password" />
+              </div>
+            </div>
+
+            <div class="toggle-group">
+              <label class="checkbox-label">
+                <input id="createUseProxy" type="checkbox" />
+                <span>Bật Proxy vượt CORS cho link này</span>
+              </label>
+              <label class="checkbox-label">
+                <input id="createHostOnly" type="checkbox" />
+                <span>Chỉ chủ phòng được phát / tạm dừng / tua</span>
+              </label>
+              <label class="checkbox-label">
+                <input id="createIsPublic" type="checkbox" />
+                <span>Hiển thị phòng trong danh sách công khai</span>
+              </label>
+            </div>
+
+            <button id="createRoomBtn" type="submit" class="btn btn-primary btn-full">
+              Tạo phòng &amp; Vào rạp
+            </button>
+          </form>
+        </section>
+
+        <!-- Join Room Card -->
+        <section class="panel" aria-labelledby="joinRoomHeading">
+          <div class="panel-head">
+            <h2 id="joinRoomHeading">Tham gia phòng có sẵn</h2>
+            <span class="panel-hint">Nhập mã 6 ký tự hoặc mở link mời</span>
+          </div>
+
+          <form id="joinRoomForm" class="stack-form">
+            <div class="field">
+              <label for="joinDisplayName">Tên hiển thị của bạn</label>
+              <input id="joinDisplayName" type="text" maxlength="32" placeholder="VD: Lan, Tuấn…" required />
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="joinRoomCode">Mã phòng</label>
+                <input id="joinRoomCode" class="mono-input" type="text" maxlength="6" placeholder="VD: K7M2QP" required />
+              </div>
+              <div class="field">
+                <label for="joinPasscode">Mật khẩu (nếu có)</label>
+                <input id="joinPasscode" type="password" maxlength="32" placeholder="Bỏ trống nếu không có" />
+              </div>
+            </div>
+
+            <p id="joinRoomPreview" class="room-preview hidden"></p>
+
+            <button id="joinRoomBtn" type="submit" class="btn btn-secondary btn-full">
+              Vào phòng xem chung
+            </button>
+          </form>
+
+          <div class="public-rooms-block">
+            <div class="subhead">
+              <h3>Phòng đang công khai</h3>
+              <button id="refreshPublicRoomsBtn" type="button" class="btn-link">Làm mới</button>
+            </div>
+            <div id="publicRoomsList" class="public-rooms-list">
+              <p class="muted-empty">Chưa có phòng công khai nào đang hoạt động.</p>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- ================= ROOM VIEW ================= -->
+  <div id="roomView" class="room-shell hidden">
+    <header class="room-topbar">
+      <div class="topbar-left">
+        <button id="leaveRoomBtn" type="button" class="btn btn-ghost btn-sm" title="Rời phòng về trang chủ">
+          ← Rời phòng
+        </button>
+        <div class="room-identity">
+          <h1 id="roomTitleDisplay" class="room-name">Phòng chiếu</h1>
+          <button id="copyInviteBtn" type="button" class="code-pill" title="Sao chép link mời vào phòng">
+            <span id="roomCodeDisplay" class="mono">------</span>
+            <span class="copy-tag">Sao chép link</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <span id="syncStatusPill" class="status-pill status-neutral">Đang đồng bộ…</span>
+        <button id="resyncBtn" type="button" class="btn btn-ghost btn-sm" title="Ép đồng bộ lại ngay với phòng">
+          Đồng bộ ngay
+        </button>
+        <button id="theaterModeBtn" type="button" class="btn btn-ghost btn-sm" title="Bật/tắt chế độ rạp (phím T)">
+          Rạp rộng
+        </button>
+      </div>
+    </header>
+
+    <main id="roomWorkspace" class="room-workspace">
+      <!-- Primary Stage -->
+      <section class="stage-column">
+        <div class="player-frame" id="playerFrame">
+          <video id="videoPlayer" controls playsinline preload="metadata" crossorigin="anonymous"></video>
+
+          <!-- Floating emoji reactions -->
+          <div id="reactionOverlay" class="reaction-overlay" aria-hidden="true"></div>
+
+          <!-- Empty stream state -->
+          <div id="emptyStreamOverlay" class="video-overlay">
+            <div class="overlay-card">
+              <p class="overlay-title">Chưa có nguồn phim trong phòng</p>
+              <p class="overlay-desc">Dán link <code>.m3u8</code> vào thanh nguồn bên dưới hoặc chọn một nguồn mẫu để bắt đầu chiếu cho cả phòng.</p>
+            </div>
+          </div>
+
+          <!-- Autoplay unlock overlay -->
+          <div id="autoplayOverlay" class="video-overlay hidden">
+            <div class="overlay-card">
+              <p class="overlay-title">Phòng đang chiếu phim</p>
+              <p class="overlay-desc">Trình duyệt chặn tự phát có âm thanh. Nhấn nút bên dưới để vào đúng nhịp hiện tại của phòng.</p>
+              <button id="unlockAutoplayBtn" type="button" class="btn btn-primary">
+                Đồng bộ &amp; Bật âm thanh
+              </button>
+            </div>
+          </div>
+
+          <!-- Stream error banner -->
+          <div id="playerErrorBanner" class="error-banner hidden" role="alert">
+            <span id="playerErrorText">Không thể tải nguồn phát.</span>
+            <button id="retryWithProxyBtn" type="button" class="btn btn-sm btn-secondary hidden">
+              Thử lại qua Proxy CORS
+            </button>
+          </div>
+        </div>
+
+        <!-- Player Utilities & Reactions -->
+        <div class="controls-strip">
+          <div class="now-playing">
+            <span class="now-label">Đang phát</span>
+            <strong id="nowPlayingTitle" class="now-title">Chưa chọn nguồn</strong>
+            <span id="controlModeBadge" class="badge-subtle hidden">Chỉ chủ phòng điều khiển</span>
+          </div>
+
+          <div class="utility-controls">
+            <label class="inline-select">
+              <span>Chất lượng</span>
+              <select id="qualitySelect" disabled>
+                <option value="-1">Tự động</option>
+              </select>
+            </label>
+
+            <label class="inline-select hidden" id="audioTrackWrap">
+              <span>Âm thanh</span>
+              <select id="audioTrackSelect"></select>
+            </label>
+
+            <label class="inline-select">
+              <span>Tốc độ</span>
+              <select id="rateSelect">
+                <option value="0.5">0.5x</option>
+                <option value="0.75">0.75x</option>
+                <option value="1" selected>1.0x</option>
+                <option value="1.25">1.25x</option>
+                <option value="1.5">1.5x</option>
+                <option value="2">2.0x</option>
+              </select>
+            </label>
+
+            <label class="btn btn-ghost btn-sm file-btn" title="Nạp tệp phụ đề .srt hoặc .vtt từ máy bạn">
+              <span>+ Phụ đề</span>
+              <input id="subtitleFileInput" type="file" accept=".vtt,.srt" hidden />
+            </label>
+            <button id="clearSubtitleBtn" type="button" class="btn btn-ghost btn-sm hidden">Tắt phụ đề</button>
+          </div>
+
+          <div class="reaction-bar" aria-label="Biểu cảm nhanh">
+            <button type="button" class="reaction-btn" data-emoji="🔥" title="Cháy quá">🔥</button>
+            <button type="button" class="reaction-btn" data-emoji="😂" title="Cười xỉu">😂</button>
+            <button type="button" class="reaction-btn" data-emoji="😱" title="Sốc">😱</button>
+            <button type="button" class="reaction-btn" data-emoji="❤️" title="Thả tim">❤️</button>
+            <button type="button" class="reaction-btn" data-emoji="👏" title="Vỗ tay">👏</button>
+            <button type="button" class="reaction-btn" data-emoji="🍿" title="Bắp rang">🍿</button>
+          </div>
+        </div>
+
+        <!-- Stream Loader Bar -->
+        <form id="loadStreamForm" class="source-bar">
+          <div class="source-inputs">
+            <input id="roomStreamTitleInput" type="text" maxlength="120" placeholder="Tên phim / tập…" />
+            <input id="roomStreamUrlInput" type="url" placeholder="Dán link .m3u8 tại đây (https://…/index.m3u8)" required />
+          </div>
+          <div class="source-actions">
+            <label class="checkbox-label compact">
+              <input id="roomUseProxyCheckbox" type="checkbox" />
+              <span>Proxy CORS</span>
+            </label>
+            <button id="loadNowBtn" type="submit" class="btn btn-primary btn-sm">Phát ngay</button>
+            <button id="addToQueueBtn" type="button" class="btn btn-secondary btn-sm">+ Danh sách</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Right Collaboration Sidebar -->
+      <aside class="sidebar-column" aria-label="Trò chuyện và quản lý phòng">
+        <div class="tab-bar" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="chat" role="tab" aria-selected="true">
+            Trò chuyện
+          </button>
+          <button type="button" class="tab-btn" data-tab="queue" role="tab" aria-selected="false">
+            Danh sách (<span id="queueCountBadge">0</span>)
+          </button>
+          <button type="button" class="tab-btn" data-tab="members" role="tab" aria-selected="false">
+            Người xem (<span id="memberCountBadge">0</span>)
+          </button>
+        </div>
+
+        <!-- Chat Panel -->
+        <div id="tabChat" class="tab-panel active">
+          <div id="chatMessages" class="chat-feed" aria-live="polite"></div>
+          <form id="chatForm" class="chat-form">
+            <input id="chatInput" type="text" maxlength="500" placeholder="Nhắn tin với cả phòng…" autocomplete="off" />
+            <button type="submit" class="btn btn-primary btn-sm">Gửi</button>
+          </form>
+        </div>
+
+        <!-- Queue Panel -->
+        <div id="tabQueue" class="tab-panel">
+          <div class="queue-header-bar">
+            <label class="checkbox-label compact">
+              <input id="autoNextCheckbox" type="checkbox" checked />
+              <span>Tự chuyển tập tiếp khi hết</span>
+            </label>
+          </div>
+          <div id="queueList" class="queue-list">
+            <p class="muted-empty">Danh sách phát đang trống.</p>
+          </div>
+          <div class="demo-quick-section">
+            <span class="sub-caption">Thêm nhanh nguồn thử nghiệm</span>
+            <div id="roomDemoChips" class="chip-row"></div>
+          </div>
+        </div>
+
+        <!-- Members & Settings Panel -->
+        <div id="tabMembers" class="tab-panel">
+          <div id="membersList" class="members-list"></div>
+
+          <div id="hostSettingsBox" class="host-settings hidden">
+            <h3>Cài đặt chủ phòng</h3>
+            <label class="checkbox-label">
+              <input id="settingHostOnly" type="checkbox" />
+              <span>Chỉ chủ phòng được điều khiển phát</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="settingIsPublic" type="checkbox" />
+              <span>Hiển thị phòng công khai ở sảnh</span>
+            </label>
+          </div>
+
+          <div class="shortcuts-help">
+            <h3>Phím tắt nhanh</h3>
+            <ul>
+              <li><kbd>Space</kbd> Phát / Tạm dừng</li>
+              <li><kbd>←</kbd> / <kbd>→</kbd> Tua lùi / tới 5 giây</li>
+              <li><kbd>F</kbd> Toàn màn hình</li>
+              <li><kbd>M</kbd> Tắt / Bật tiếng</li>
+              <li><kbd>T</kbd> Chế độ rạp rộng</li>
+            </ul>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+</body>
+</html>

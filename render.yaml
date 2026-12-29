@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: watch-together-m3u8
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ENABLE_HLS_PROXY
+        value: "true"

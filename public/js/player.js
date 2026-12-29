@@ -1,0 +1,204 @@
+/**
+ * HLS (.m3u8) video player controller wrapping hls.js and native Safari HLS.
+ * Handles quality switching, multi-audio track switching, local SRT/VTT subtitles,
+ * and clean error reporting with CORS proxy retry hints.
+ */
+
+export function convertSrtToVtt(srtText) {
+  const cleaned = String(srtText || '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n');
+
+  const vttBody = cleaned
+    .split('\n')
+    .map((line) => {
+      // Convert 00:01:23,456 --> 00:01:26,789 into WebVTT dot format
+      if (/^\d{2}:\d{2}:\d{2},\d{3}\s*-->\s*\d{2}:\d{2}:\d{2},\d{3}/.test(line)) {
+        return line.replace(/,/g, '.');
+      }
+      return line;
+    })
+    .join('\n');
+
+  return `WEBVTT\n\n${vttBody}`;
+}
+
+export class HlsCinemaPlayer {
+  constructor(videoEl, callbacks = {}) {
+    this.video = videoEl;
+    this.callbacks = callbacks;
+    this.hls = null;
+    this.currentUrl = '';
+    this.currentUseProxy = false;
+    this.subtitleObjectUrl = null;
+    this.subtitleTrackEl = null;
+  }
+
+  buildResolvedUrl(rawUrl, useProxy) {
+    if (!rawUrl) return '';
+    if (useProxy) {
+      return `/api/hls-proxy?url=${encodeURIComponent(rawUrl)}`;
+    }
+    return rawUrl;
+  }
+
+  destroyHls() {
+    if (this.hls) {
+      this.hls.destroy();
+      this.hls = null;
+    }
+  }
+
+  clearSource() {
+    this.destroyHls();
+    this.currentUrl = '';
+    this.currentUseProxy = false;
+    this.video.pause();
+    this.video.removeAttribute('src');
+    this.video.load();
+    this.callbacks.onLevelsChange?.([]);
+    this.callbacks.onAudioTracksChange?.([]);
+  }
+
+  load(rawUrl, { useProxy = false, startPosition = 0 } = {}) {
+    const resolvedUrl = this.buildResolvedUrl(rawUrl, useProxy);
+    if (!resolvedUrl) {
+      this.clearSource();
+      return;
+    }
+
+    this.currentUrl = rawUrl;
+    this.currentUseProxy = Boolean(useProxy);
+    this.destroyHls();
+    this.callbacks.onErrorClear?.();
+
+    const HlsLib = window.Hls;
+    const isHlsSupported = Boolean(HlsLib && typeof HlsLib.isSupported === 'function' && HlsLib.isSupported());
+
+    if (isHlsSupported) {
+      const hls = new HlsLib({
+        enableWorker: true,
+        lowLatencyMode: false,
+        backBufferLength: 60,
+        maxBufferLength: 30,
+        startPosition: Math.max(0, startPosition || 0),
+      });
+
+      hls.on(HlsLib.Events.MANIFEST_PARSED, (_event, data) => {
+        const levels = (data?.levels || []).map((lvl, idx) => ({
+          index: idx,
+          height: lvl.height || 0,
+          bitrate: lvl.bitrate || 0,
+          label: lvl.height
+            ? `${lvl.height}p${lvl.bitrate ? ` (${Math.round(lvl.bitrate / 1000)} kbps)` : ''}`
+            : `Mức ${idx + 1}`,
+        }));
+        this.callbacks.onLevelsChange?.(levels);
+        this.callbacks.onReady?.();
+      });
+
+      hls.on(HlsLib.Events.AUDIO_TRACKS_UPDATED, (_event, data) => {
+        const tracks = (data?.audioTracks || []).map((t, idx) => ({
+          index: idx,
+          name: t.name || t.lang || `Âm thanh ${idx + 1}`,
+        }));
+        this.callbacks.onAudioTracksChange?.(tracks);
+      });
+
+      hls.on(HlsLib.Events.ERROR, (_event, data) => {
+        if (!data?.fatal) return;
+
+        if (data.type === HlsLib.ErrorTypes.MEDIA_ERROR) {
+          hls.recoverMediaError();
+          return;
+        }
+
+        const likelyCorsOrNetwork =
+          data.type === HlsLib.ErrorTypes.NETWORK_ERROR && !this.currentUseProxy;
+        const detail = data.details || data.type || 'unknown';
+        const message = likelyCorsOrNetwork
+          ? `Không tải được nguồn m3u8 (${detail}). Nguồn có thể chặn CORS — thử bật Proxy CORS.`
+          : `Lỗi phát nguồn HLS (${detail}). Kiểm tra lại link .m3u8 hoặc thử nguồn khác.`;
+
+        this.callbacks.onError?.({
+          message,
+          suggestProxy: likelyCorsOrNetwork,
+        });
+      });
+
+      hls.loadSource(resolvedUrl);
+      hls.attachMedia(this.video);
+      this.hls = hls;
+      return;
+    }
+
+    // Native HLS fallback (Safari / iOS)
+    if (this.video.canPlayType('application/vnd.apple.mpegurl')) {
+      this.video.src = resolvedUrl;
+      this.video.addEventListener(
+        'loadedmetadata',
+        () => {
+          if (startPosition > 0 && Number.isFinite(this.video.duration)) {
+            this.video.currentTime = Math.min(startPosition, this.video.duration);
+          }
+          this.callbacks.onLevelsChange?.([]);
+          this.callbacks.onReady?.();
+        },
+        { once: true }
+      );
+      return;
+    }
+
+    this.callbacks.onError?.({
+      message: 'Trình duyệt hiện tại không hỗ trợ phát HLS (.m3u8).',
+      suggestProxy: false,
+    });
+  }
+
+  setQualityLevel(levelIndex) {
+    if (!this.hls) return;
+    this.hls.currentLevel = Number(levelIndex);
+  }
+
+  setAudioTrack(trackIndex) {
+    if (!this.hls) return;
+    this.hls.audioTrack = Number(trackIndex);
+  }
+
+  async loadSubtitleFile(file) {
+    if (!file) return;
+    const rawText = await file.text();
+    const isSrt = file.name.toLowerCase().endsWith('.srt') || !rawText.trimStart().startsWith('WEBVTT');
+    const vttContent = isSrt ? convertSrtToVtt(rawText) : rawText;
+
+    this.clearSubtitle();
+    const blob = new Blob([vttContent], { type: 'text/vtt;charset=utf-8' });
+    this.subtitleObjectUrl = URL.createObjectURL(blob);
+
+    const track = document.createElement('track');
+    track.kind = 'subtitles';
+    track.label = file.name;
+    track.srclang = 'vi';
+    track.src = this.subtitleObjectUrl;
+    track.default = true;
+    this.video.appendChild(track);
+    this.subtitleTrackEl = track;
+
+    // Activate immediately
+    if (track.track) {
+      track.track.mode = 'showing';
+    }
+  }
+
+  clearSubtitle() {
+    if (this.subtitleTrackEl) {
+      this.subtitleTrackEl.remove();
+      this.subtitleTrackEl = null;
+    }
+    if (this.subtitleObjectUrl) {
+      URL.revokeObjectURL(this.subtitleObjectUrl);
+      this.subtitleObjectUrl = null;
+    }
+  }
+}
