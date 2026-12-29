@@ -109,6 +109,9 @@ export class HlsCinemaPlayer {
 
     this.currentUrl = cleanUrl;
     this.currentUseProxy = Boolean(useProxy);
+    if (!useProxy) {
+      this.autoProxyRetried = false;
+    }
     this.destroyHls();
     this.callbacks.onErrorClear?.();
 
@@ -155,15 +158,24 @@ export class HlsCinemaPlayer {
 
         const likelyCorsOrNetwork =
           data.type === HlsLib.ErrorTypes.NETWORK_ERROR && !this.currentUseProxy;
+
+        // Seamless automatic 1-time fallback through HLS CORS proxy
+        if (likelyCorsOrNetwork && !this.autoProxyRetried && this.callbacks.onAutoProxyFallback) {
+          this.autoProxyRetried = true;
+          this.callbacks.onAutoProxyFallback(this.currentUrl);
+          this.load(this.currentUrl, { useProxy: true, startPosition });
+          return;
+        }
+
         const detail = data.details || data.type || 'unknown';
         let message;
         if (detail === 'manifestParsingError') {
           message =
-            'Link này không trả về tệp playlist #EXTM3U hợp lệ (có thể là trang HTML player nhúng hoặc link đã hết hạn). Hãy dán đúng link kết thúc bằng .m3u8.';
+            'Link này không trả về tệp playlist #EXTM3U hợp lệ (có thể là trang HTML hoặc link đã hết hạn).';
         } else if (likelyCorsOrNetwork) {
-          message = `Không tải được nguồn m3u8 (${detail}). Nguồn có thể chặn CORS — thử bật Proxy CORS.`;
+          message = `Không tải được nguồn video (${detail}). Thử lại qua Proxy.`;
         } else {
-          message = `Lỗi phát nguồn HLS (${detail}). Kiểm tra lại link .m3u8 hoặc thử bật Proxy CORS.`;
+          message = `Lỗi phát nguồn video (${detail}). Kiểm tra lại link .m3u8.`;
         }
 
         this.callbacks.onError?.({

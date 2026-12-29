@@ -10,29 +10,21 @@ const el = {
   roomView: document.getElementById('roomView'),
   lobbyConnectionStatus: document.getElementById('lobbyConnectionStatus'),
 
-  // Lobby forms
+  // Lobby mode switcher
+  modeButtons: document.querySelectorAll('.mode-btn'),
   createRoomForm: document.getElementById('createRoomForm'),
-  createDisplayName: document.getElementById('createDisplayName'),
   createRoomName: document.getElementById('createRoomName'),
+  createDisplayName: document.getElementById('createDisplayName'),
   createStreamUrl: document.getElementById('createStreamUrl'),
-  createStreamTitle: document.getElementById('createStreamTitle'),
-  createPasscode: document.getElementById('createPasscode'),
-  createUseProxy: document.getElementById('createUseProxy'),
-  createHostOnly: document.getElementById('createHostOnly'),
-  createIsPublic: document.getElementById('createIsPublic'),
   createRoomBtn: document.getElementById('createRoomBtn'),
-  demoStreamList: document.getElementById('demoStreamList'),
 
   joinRoomForm: document.getElementById('joinRoomForm'),
   joinDisplayName: document.getElementById('joinDisplayName'),
   joinRoomCode: document.getElementById('joinRoomCode'),
-  joinPasscode: document.getElementById('joinPasscode'),
   joinRoomPreview: document.getElementById('joinRoomPreview'),
   joinRoomBtn: document.getElementById('joinRoomBtn'),
-  publicRoomsList: document.getElementById('publicRoomsList'),
-  refreshPublicRoomsBtn: document.getElementById('refreshPublicRoomsBtn'),
 
-  // Room view
+  // Room header
   leaveRoomBtn: document.getElementById('leaveRoomBtn'),
   roomTitleDisplay: document.getElementById('roomTitleDisplay'),
   roomCodeDisplay: document.getElementById('roomCodeDisplay'),
@@ -52,9 +44,10 @@ const el = {
   playerErrorText: document.getElementById('playerErrorText'),
   retryWithProxyBtn: document.getElementById('retryWithProxyBtn'),
 
-  // Controls
-  nowPlayingTitle: document.getElementById('nowPlayingTitle'),
-  controlModeBadge: document.getElementById('controlModeBadge'),
+  // Toolbar
+  loadStreamForm: document.getElementById('loadStreamForm'),
+  roomStreamUrlInput: document.getElementById('roomStreamUrlInput'),
+  loadNowBtn: document.getElementById('loadNowBtn'),
   qualitySelect: document.getElementById('qualitySelect'),
   audioTrackWrap: document.getElementById('audioTrackWrap'),
   audioTrackSelect: document.getElementById('audioTrackSelect'),
@@ -62,38 +55,21 @@ const el = {
   subtitleFileInput: document.getElementById('subtitleFileInput'),
   clearSubtitleBtn: document.getElementById('clearSubtitleBtn'),
 
-  // Stream loader
-  loadStreamForm: document.getElementById('loadStreamForm'),
-  roomStreamTitleInput: document.getElementById('roomStreamTitleInput'),
-  roomStreamUrlInput: document.getElementById('roomStreamUrlInput'),
-  roomUseProxyCheckbox: document.getElementById('roomUseProxyCheckbox'),
-  loadNowBtn: document.getElementById('loadNowBtn'),
-  addToQueueBtn: document.getElementById('addToQueueBtn'),
-
   // Sidebar
   tabButtons: document.querySelectorAll('.tab-btn'),
   tabPanels: {
     chat: document.getElementById('tabChat'),
-    queue: document.getElementById('tabQueue'),
     members: document.getElementById('tabMembers'),
   },
-  queueCountBadge: document.getElementById('queueCountBadge'),
   memberCountBadge: document.getElementById('memberCountBadge'),
   chatMessages: document.getElementById('chatMessages'),
   chatForm: document.getElementById('chatForm'),
   chatInput: document.getElementById('chatInput'),
-  autoNextCheckbox: document.getElementById('autoNextCheckbox'),
-  queueList: document.getElementById('queueList'),
-  roomDemoChips: document.getElementById('roomDemoChips'),
   membersList: document.getElementById('membersList'),
-  hostSettingsBox: document.getElementById('hostSettingsBox'),
-  settingHostOnly: document.getElementById('settingHostOnly'),
-  settingIsPublic: document.getElementById('settingIsPublic'),
 };
 
 const state = {
   proxyEnabled: true,
-  demoStreams: [],
   room: null,
   memberId: null,
   suppressLocalEventsUntil: 0,
@@ -107,9 +83,7 @@ function showToast(message, { error = false } = {}) {
   node.className = `toast${error ? ' error' : ''}`;
   node.textContent = message;
   el.toastContainer.appendChild(node);
-  window.setTimeout(() => {
-    node.remove();
-  }, 3400);
+  window.setTimeout(() => node.remove(), 3200);
 }
 
 function saveDisplayName(name) {
@@ -118,7 +92,7 @@ function saveDisplayName(name) {
   try {
     localStorage.setItem(STORAGE_NAME_KEY, clean);
   } catch {
-    // Ignore storage quota / private mode failures
+    // Ignore storage quota / private mode
   }
   el.createDisplayName.value = clean;
   el.joinDisplayName.value = clean;
@@ -136,14 +110,14 @@ function restoreDisplayName() {
   }
 }
 
-function isHost() {
-  return Boolean(state.room && state.memberId && state.room.hostId === state.memberId);
-}
-
-function canControl() {
-  if (!state.room) return false;
-  if (!state.room.hostControlOnly) return true;
-  return isHost();
+function setLobbyMode(mode) {
+  el.modeButtons.forEach((btn) => {
+    const active = btn.dataset.mode === mode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  el.createRoomForm.classList.toggle('active', mode === 'create');
+  el.joinRoomForm.classList.toggle('active', mode === 'join');
 }
 
 function suppressLocalEvents(ms = 650) {
@@ -179,7 +153,7 @@ function updateBrowserUrl(roomCode) {
   }
 }
 
-// ================= PLAYER & SYNC INSTANCES =================
+// ================= PLAYER & SYNC =================
 
 const player = new HlsCinemaPlayer(el.videoPlayer, {
   onLevelsChange(levels) {
@@ -219,14 +193,15 @@ const player = new HlsCinemaPlayer(el.videoPlayer, {
     }
   },
 
+  onAutoProxyFallback() {
+    if (!state.proxyEnabled) return;
+    showToast('Nguồn bị chặn CORS — đang tự chuyển qua Proxy…');
+  },
+
   onError({ message, suggestProxy }) {
     el.playerErrorText.textContent = message;
     el.playerErrorBanner.classList.remove('hidden');
-    if (suggestProxy && state.proxyEnabled) {
-      el.retryWithProxyBtn.classList.remove('hidden');
-    } else {
-      el.retryWithProxyBtn.classList.add('hidden');
-    }
+    el.retryWithProxyBtn.classList.toggle('hidden', !(suggestProxy && state.proxyEnabled));
   },
 
   onErrorClear() {
@@ -237,16 +212,16 @@ const player = new HlsCinemaPlayer(el.videoPlayer, {
 const syncClient = new RoomSyncClient({
   onConnectionChange(status) {
     if (status === 'connected') {
-      el.lobbyConnectionStatus.textContent = 'Máy chủ sẵn sàng';
+      el.lobbyConnectionStatus.textContent = 'Sẵn sàng';
       el.lobbyConnectionStatus.className = 'status-pill status-ok';
       if (state.room) {
-        setSyncPill('Đã kết nối lại — đang đồng bộ…', 'warn');
+        setSyncPill('Đã kết nối lại…', 'warn');
       }
     } else {
-      el.lobbyConnectionStatus.textContent = 'Mất kết nối — đang thử lại…';
+      el.lobbyConnectionStatus.textContent = 'Đang kết nối lại…';
       el.lobbyConnectionStatus.className = 'status-pill status-err';
       if (state.room) {
-        setSyncPill('Mất kết nối — đang nối lại…', 'err');
+        setSyncPill('Mất kết nối…', 'err');
       }
     }
   },
@@ -268,9 +243,6 @@ const syncClient = new RoomSyncClient({
         if (!state.room) return;
         state.room.stateVersion = msg.stateVersion;
         state.room.playback = msg.playback;
-        state.room.currentQueueId = msg.currentQueueId ?? state.room.currentQueueId;
-        renderNowPlaying();
-        renderQueue();
         applyAuthoritativePlayback(msg.playback, {
           forceSeek: msg.reason === 'seek' || msg.reason === 'load_stream' || msg.reason === 'resync',
           allowSourceLoad: true,
@@ -282,23 +254,6 @@ const syncClient = new RoomSyncClient({
         state.room.hostId = msg.hostId;
         state.room.members = msg.members;
         renderMembers();
-        renderControlPermissions();
-        break;
-
-      case 'room_settings':
-        if (!state.room) return;
-        state.room.hostControlOnly = msg.hostControlOnly;
-        state.room.isPublic = msg.isPublic;
-        state.room.name = msg.name;
-        el.roomTitleDisplay.textContent = state.room.name;
-        renderControlPermissions();
-        break;
-
-      case 'queue_update':
-        if (!state.room) return;
-        state.room.queue = msg.queue;
-        state.room.currentQueueId = msg.currentQueueId;
-        renderQueue();
         break;
 
       case 'chat_message':
@@ -317,10 +272,6 @@ const syncClient = new RoomSyncClient({
 
       case 'error':
         showToast(msg.message || 'Đã xảy ra lỗi.', { error: true });
-        if (state.room && !canControl()) {
-          // Snap back to room truth if guest tried a blocked control
-          syncClient.send({ type: 'sync_request' });
-        }
         break;
 
       default:
@@ -329,7 +280,7 @@ const syncClient = new RoomSyncClient({
   },
 });
 
-// ================= PLAYBACK SYNC ENGINE =================
+// ================= PLAYBACK SYNC =================
 
 async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSourceLoad = true } = {}) {
   if (!playback) return;
@@ -345,7 +296,7 @@ async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSo
 
   const sourceChanged =
     playback.streamUrl !== player.currentUrl ||
-    Boolean(playback.useProxy) !== Boolean(player.currentUseProxy);
+    (Boolean(playback.useProxy) && !player.currentUseProxy);
 
   const serverNowMs = syncClient.getEstimatedServerNowMs();
   const targetTime = computeTargetTime(playback, serverNowMs);
@@ -353,8 +304,6 @@ async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSo
   if (sourceChanged && allowSourceLoad) {
     suppressLocalEvents(1200);
     el.roomStreamUrlInput.value = playback.streamUrl;
-    el.roomStreamTitleInput.value = playback.streamTitle || '';
-    el.roomUseProxyCheckbox.checked = Boolean(playback.useProxy);
     player.load(playback.streamUrl, {
       useProxy: playback.useProxy,
       startPosition: targetTime,
@@ -403,7 +352,6 @@ async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSo
         await video.play();
         el.autoplayOverlay.classList.add('hidden');
       } catch {
-        // Browser blocked unmuted autoplay — prompt user with 1-click unlock
         el.autoplayOverlay.classList.remove('hidden');
       }
     }
@@ -420,13 +368,8 @@ function startDriftWatchdog() {
   stopDriftWatchdog();
   state.driftTimer = window.setInterval(() => {
     if (!state.room || !state.room.playback?.streamUrl) return;
-    if (!el.videoPlayer || el.videoPlayer.readyState < 2) return;
-    if (el.videoPlayer.seeking) return;
-
-    applyAuthoritativePlayback(state.room.playback, {
-      forceSeek: false,
-      allowSourceLoad: false,
-    });
+    if (!el.videoPlayer || el.videoPlayer.readyState < 2 || el.videoPlayer.seeking) return;
+    applyAuthoritativePlayback(state.room.playback, { forceSeek: false, allowSourceLoad: false });
   }, 1500);
 }
 
@@ -437,7 +380,7 @@ function stopDriftWatchdog() {
   }
 }
 
-// ================= ROOM STATE & RENDERERS =================
+// ================= ROOM RENDERERS =================
 
 function enterRoomState(memberId, room) {
   state.memberId = memberId;
@@ -450,15 +393,9 @@ function enterRoomState(memberId, room) {
   el.roomTitleDisplay.textContent = room.name;
   el.roomCodeDisplay.textContent = room.code;
   el.roomStreamUrlInput.value = room.playback.streamUrl || '';
-  el.roomStreamTitleInput.value = room.playback.streamTitle || '';
-  el.roomUseProxyCheckbox.checked = Boolean(room.playback.useProxy);
 
-  renderNowPlaying();
   renderMembers();
-  renderControlPermissions();
-  renderQueue();
   renderChatHistory();
-  renderRoomDemoChips();
 
   applyAuthoritativePlayback(room.playback, { forceSeek: true, allowSourceLoad: true });
   startDriftWatchdog();
@@ -473,35 +410,6 @@ function exitToLobby() {
   updateBrowserUrl('');
   el.roomView.classList.add('hidden');
   el.lobbyView.classList.remove('hidden');
-  loadBootstrapData();
-}
-
-function renderNowPlaying() {
-  if (!state.room) return;
-  const { streamUrl, streamTitle, useProxy } = state.room.playback;
-  if (!streamUrl) {
-    el.nowPlayingTitle.textContent = 'Chưa chọn nguồn';
-  } else {
-    el.nowPlayingTitle.textContent = `${streamTitle || 'Nguồn phát hiện tại'}${useProxy ? ' · Proxy' : ''}`;
-  }
-}
-
-function renderControlPermissions() {
-  if (!state.room) return;
-  const host = isHost();
-  const allowed = canControl();
-
-  el.controlModeBadge.classList.toggle('hidden', !state.room.hostControlOnly);
-  el.hostSettingsBox.classList.toggle('hidden', !host);
-  el.settingHostOnly.checked = Boolean(state.room.hostControlOnly);
-  el.settingIsPublic.checked = Boolean(state.room.isPublic);
-
-  el.rateSelect.disabled = !allowed;
-  el.loadNowBtn.disabled = !allowed;
-  el.addToQueueBtn.disabled = !allowed;
-  el.roomStreamUrlInput.disabled = !allowed;
-  el.roomStreamTitleInput.disabled = !allowed;
-  el.roomUseProxyCheckbox.disabled = !allowed || !state.proxyEnabled;
 }
 
 function renderMembers() {
@@ -526,61 +434,6 @@ function renderMembers() {
 
     el.membersList.appendChild(row);
   }
-}
-
-function renderQueue() {
-  if (!state.room) return;
-  const queue = state.room.queue || [];
-  el.queueCountBadge.textContent = String(queue.length);
-  el.queueList.innerHTML = '';
-
-  if (queue.length === 0) {
-    const empty = document.createElement('p');
-    empty.className = 'muted-empty';
-    empty.textContent = 'Danh sách phát đang trống. Thêm link .m3u8 bên dưới video để chiếu nối tiếp.';
-    el.queueList.appendChild(empty);
-    return;
-  }
-
-  const allowed = canControl();
-  queue.forEach((item, idx) => {
-    const row = document.createElement('div');
-    row.className = `queue-item${item.id === state.room.currentQueueId ? ' current' : ''}`;
-
-    const mainBtn = document.createElement('button');
-    mainBtn.type = 'button';
-    mainBtn.className = 'queue-item-main';
-    mainBtn.disabled = !allowed;
-    mainBtn.addEventListener('click', () => {
-      syncClient.send({ type: 'queue_select', itemId: item.id, autoPlay: true });
-    });
-
-    const title = document.createElement('span');
-    title.className = 'queue-item-title';
-    title.textContent = `${idx + 1}. ${item.title}`;
-
-    const sub = document.createElement('span');
-    sub.className = 'queue-item-sub';
-    sub.textContent = `${item.useProxy ? '[Proxy] ' : ''}${item.url}`;
-
-    mainBtn.appendChild(title);
-    mainBtn.appendChild(sub);
-    row.appendChild(mainBtn);
-
-    if (allowed) {
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'icon-btn';
-      delBtn.title = 'Xóa khỏi danh sách';
-      delBtn.textContent = '✕';
-      delBtn.addEventListener('click', () => {
-        syncClient.send({ type: 'queue_remove', itemId: item.id });
-      });
-      row.appendChild(delBtn);
-    }
-
-    el.queueList.appendChild(row);
-  });
 }
 
 function renderChatHistory() {
@@ -634,108 +487,6 @@ function spawnFloatingReaction(emoji) {
   window.setTimeout(() => node.remove(), 2350);
 }
 
-// ================= BOOTSTRAP & DEMO STREAMS =================
-
-function renderLobbyDemoChips() {
-  el.demoStreamList.innerHTML = '';
-  for (const demo of state.demoStreams) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'demo-chip';
-    chip.textContent = demo.title;
-    chip.addEventListener('click', () => {
-      el.createStreamUrl.value = demo.url;
-      el.createStreamTitle.value = demo.title;
-      el.createUseProxy.checked = Boolean(demo.useProxy);
-    });
-    el.demoStreamList.appendChild(chip);
-  }
-}
-
-function renderRoomDemoChips() {
-  el.roomDemoChips.innerHTML = '';
-  for (const demo of state.demoStreams) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'demo-chip';
-    chip.textContent = `+ ${demo.title}`;
-    chip.addEventListener('click', () => {
-      if (!canControl()) {
-        showToast('Chỉ chủ phòng mới có thể thêm nguồn phát.', { error: true });
-        return;
-      }
-      syncClient.send({
-        type: 'queue_add',
-        title: demo.title,
-        url: demo.url,
-        useProxy: Boolean(demo.useProxy),
-      });
-    });
-    el.roomDemoChips.appendChild(chip);
-  }
-}
-
-function renderPublicRooms(rooms) {
-  el.publicRoomsList.innerHTML = '';
-  if (!rooms || rooms.length === 0) {
-    const p = document.createElement('p');
-    p.className = 'muted-empty';
-    p.textContent = 'Chưa có phòng công khai nào đang hoạt động.';
-    el.publicRoomsList.appendChild(p);
-    return;
-  }
-
-  for (const r of rooms) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'public-room-item';
-    btn.addEventListener('click', () => {
-      el.joinRoomCode.value = r.code;
-      checkRoomMetadata(r.code);
-      if (!el.joinDisplayName.value.trim()) {
-        el.joinDisplayName.focus();
-      } else {
-        el.joinRoomBtn.focus();
-      }
-    });
-
-    const left = document.createElement('div');
-    const title = document.createElement('span');
-    title.className = 'public-room-title';
-    title.textContent = `${r.name}${r.hasPasscode ? ' 🔒' : ''}`;
-
-    const meta = document.createElement('span');
-    meta.className = 'public-room-meta';
-    meta.textContent = `${r.streamTitle} · ${r.memberCount} người xem`;
-
-    left.appendChild(title);
-    left.appendChild(meta);
-
-    const code = document.createElement('span');
-    code.className = 'mono';
-    code.textContent = r.code;
-
-    btn.appendChild(left);
-    btn.appendChild(code);
-    el.publicRoomsList.appendChild(btn);
-  }
-}
-
-async function loadBootstrapData() {
-  try {
-    const res = await fetch('/api/bootstrap');
-    if (!res.ok) return;
-    const data = await res.json();
-    state.proxyEnabled = Boolean(data.proxyEnabled);
-    state.demoStreams = data.demoStreams || [];
-    el.createUseProxy.disabled = !state.proxyEnabled;
-    renderLobbyDemoChips();
-    renderPublicRooms(data.publicRooms || []);
-  } catch {
-    // Non-fatal
-  }
-}
-
 async function checkRoomMetadata(code) {
   const clean = code.trim().toUpperCase();
   if (clean.length < 6) {
@@ -750,51 +501,65 @@ async function checkRoomMetadata(code) {
       return;
     }
     const info = await res.json();
-    el.joinRoomPreview.textContent = `Phòng "${info.name}" · ${info.memberCount} người đang xem${info.hasPasscode ? ' · Cần mật khẩu' : ''}`;
+    el.joinRoomPreview.textContent = `Phòng "${info.name}" · ${info.memberCount} người đang xem`;
     el.joinRoomPreview.classList.remove('hidden');
   } catch {
     el.joinRoomPreview.classList.add('hidden');
   }
 }
 
-// ================= EVENT LISTENERS =================
+async function loadBootstrapFlags() {
+  try {
+    const res = await fetch('/api/bootstrap');
+    if (!res.ok) return;
+    const data = await res.json();
+    state.proxyEnabled = Boolean(data.proxyEnabled);
+  } catch {
+    // Non-fatal
+  }
+}
+
+// ================= EVENTS =================
+
+el.modeButtons.forEach((btn) => {
+  btn.addEventListener('click', () => setLobbyMode(btn.dataset.mode));
+});
 
 el.createRoomForm.addEventListener('submit', async (event) => {
   event.preventDefault();
+  const roomName = el.createRoomName.value.trim();
   const displayName = el.createDisplayName.value.trim();
-  if (!displayName) {
-    showToast('Vui lòng nhập tên hiển thị.', { error: true });
+  const rawUrl = el.createStreamUrl.value.trim();
+
+  if (!roomName || !displayName || !rawUrl) {
+    showToast('Vui lòng nhập đủ tên phòng, tên người dùng và link video.', { error: true });
     return;
   }
+
+  const cleanedUrl = unwrapStreamUrl(rawUrl);
+  if (cleanedUrl && cleanedUrl !== rawUrl) {
+    el.createStreamUrl.value = cleanedUrl;
+    showToast('Đã tự tách link .m3u8 từ link player.');
+  }
+
   saveDisplayName(displayName);
   el.createRoomBtn.disabled = true;
 
   try {
-    const rawStreamUrl = el.createStreamUrl.value.trim();
-    const cleanedStreamUrl = unwrapStreamUrl(rawStreamUrl);
-    if (rawStreamUrl && cleanedStreamUrl && cleanedStreamUrl !== rawStreamUrl) {
-      el.createStreamUrl.value = cleanedStreamUrl;
-      showToast('Đã tự tách link .m3u8 trực tiếp từ link player nhúng.');
-    }
-
     const res = await fetch('/api/rooms', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: el.createRoomName.value.trim(),
-        streamUrl: cleanedStreamUrl,
-        streamTitle: el.createStreamTitle.value.trim(),
-        useProxy: el.createUseProxy.checked,
-        hostControlOnly: el.createHostOnly.checked,
-        isPublic: el.createIsPublic.checked,
-        passcode: el.createPasscode.value.trim(),
+        name: roomName,
+        streamUrl: cleanedUrl,
+        streamTitle: roomName,
       }),
     });
     const data = await res.json();
     if (!res.ok) {
       throw new Error(data.error || 'Không thể tạo phòng.');
     }
-    syncClient.joinRoom(data.code, displayName, el.createPasscode.value.trim());
+    syncClient.joinRoom(data.code, displayName, '');
   } catch (err) {
     showToast(err.message || 'Lỗi tạo phòng.', { error: true });
   } finally {
@@ -807,11 +572,11 @@ el.joinRoomForm.addEventListener('submit', (event) => {
   const displayName = el.joinDisplayName.value.trim();
   const code = el.joinRoomCode.value.trim().toUpperCase();
   if (!displayName || code.length < 4) {
-    showToast('Vui lòng nhập tên hiển thị và mã phòng hợp lệ.', { error: true });
+    showToast('Vui lòng nhập tên người dùng và mã phòng hợp lệ.', { error: true });
     return;
   }
   saveDisplayName(displayName);
-  syncClient.joinRoom(code, displayName, el.joinPasscode.value.trim());
+  syncClient.joinRoom(code, displayName, '');
 });
 
 el.joinRoomCode.addEventListener('input', () => {
@@ -823,8 +588,6 @@ el.joinRoomCode.addEventListener('input', () => {
     el.joinRoomPreview.classList.add('hidden');
   }
 });
-
-el.refreshPublicRoomsBtn.addEventListener('click', loadBootstrapData);
 
 el.leaveRoomBtn.addEventListener('click', () => {
   syncClient.leaveRoom();
@@ -844,7 +607,7 @@ el.copyInviteBtn.addEventListener('click', async () => {
 
 el.resyncBtn.addEventListener('click', () => {
   if (!state.room) return;
-  setSyncPill('Đang đồng bộ lại…', 'warn');
+  setSyncPill('Đang đồng bộ…', 'warn');
   syncClient.send({ type: 'sync_request' });
 });
 
@@ -856,54 +619,25 @@ el.theaterModeBtn.addEventListener('click', () => {
 el.unlockAutoplayBtn.addEventListener('click', async () => {
   el.autoplayOverlay.classList.add('hidden');
   if (state.room?.playback) {
-    await applyAuthoritativePlayback(state.room.playback, {
-      forceSeek: true,
-      allowSourceLoad: false,
-    });
+    await applyAuthoritativePlayback(state.room.playback, { forceSeek: true, allowSourceLoad: false });
   }
 });
 
 el.retryWithProxyBtn.addEventListener('click', () => {
   if (!state.room?.playback?.streamUrl) return;
-  if (canControl()) {
-    syncClient.send({ type: 'playback_action', action: 'toggle_proxy', useProxy: true });
-    showToast('Đã bật Proxy CORS cho cả phòng.');
-  } else {
-    // Local fallback reload via proxy if guest lacks room control
-    player.load(state.room.playback.streamUrl, {
-      useProxy: true,
-      startPosition: computeTargetTime(state.room.playback, syncClient.getEstimatedServerNowMs()),
-    });
-    showToast('Đang tải lại nguồn riêng của bạn qua Proxy CORS.');
-  }
+  syncClient.send({ type: 'playback_action', action: 'toggle_proxy', useProxy: true });
+  showToast('Đang tải lại nguồn qua Proxy CORS.');
 });
 
-// Local video element events -> broadcast to room
+// Video sync broadcasts
 el.videoPlayer.addEventListener('play', () => {
   if (!state.room || isSuppressingLocalEvents()) return;
-  if (!canControl()) {
-    showToast('Chỉ chủ phòng mới được phát/tạm dừng.', { error: true });
-    applyAuthoritativePlayback(state.room.playback, { forceSeek: true, allowSourceLoad: false });
-    return;
-  }
-  syncClient.send({
-    type: 'playback_action',
-    action: 'play',
-    anchorTime: el.videoPlayer.currentTime,
-  });
+  syncClient.send({ type: 'playback_action', action: 'play', anchorTime: el.videoPlayer.currentTime });
 });
 
 el.videoPlayer.addEventListener('pause', () => {
   if (!state.room || isSuppressingLocalEvents() || el.videoPlayer.seeking) return;
-  if (!canControl()) {
-    applyAuthoritativePlayback(state.room.playback, { forceSeek: false, allowSourceLoad: false });
-    return;
-  }
-  syncClient.send({
-    type: 'playback_action',
-    action: 'pause',
-    anchorTime: el.videoPlayer.currentTime,
-  });
+  syncClient.send({ type: 'playback_action', action: 'pause', anchorTime: el.videoPlayer.currentTime });
 });
 
 el.videoPlayer.addEventListener('seeked', () => {
@@ -911,12 +645,6 @@ el.videoPlayer.addEventListener('seeked', () => {
   const now = Date.now();
   if (now - state.lastSeekBroadcastAt < 250) return;
   state.lastSeekBroadcastAt = now;
-
-  if (!canControl()) {
-    showToast('Chỉ chủ phòng mới được tua phim.', { error: true });
-    applyAuthoritativePlayback(state.room.playback, { forceSeek: true, allowSourceLoad: false });
-    return;
-  }
   syncClient.send({
     type: 'playback_action',
     action: 'seek',
@@ -925,17 +653,27 @@ el.videoPlayer.addEventListener('seeked', () => {
   });
 });
 
-el.videoPlayer.addEventListener('ended', () => {
-  if (!state.room || !el.autoNextCheckbox.checked || !canControl()) return;
-  const queue = state.room.queue || [];
-  if (!state.room.currentQueueId || queue.length < 2) return;
-  const idx = queue.findIndex((item) => item.id === state.room.currentQueueId);
-  if (idx >= 0 && idx + 1 < queue.length) {
-    syncClient.send({ type: 'queue_select', itemId: queue[idx + 1].id, autoPlay: true });
+// Toolbar controls
+el.loadStreamForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!state.room) return;
+  const rawUrl = el.roomStreamUrlInput.value.trim();
+  if (!rawUrl) return;
+  const url = unwrapStreamUrl(rawUrl);
+  if (url && url !== rawUrl) {
+    el.roomStreamUrlInput.value = url;
+    showToast('Đã tự tách link .m3u8 từ link player.');
   }
+  syncClient.send({
+    type: 'playback_action',
+    action: 'load_stream',
+    streamUrl: url,
+    streamTitle: state.room.name,
+    useProxy: false,
+    autoPlay: true,
+  });
 });
 
-// Controls strip events
 el.qualitySelect.addEventListener('change', () => {
   player.setQualityLevel(Number(el.qualitySelect.value));
 });
@@ -945,12 +683,8 @@ el.audioTrackSelect.addEventListener('change', () => {
 });
 
 el.rateSelect.addEventListener('change', () => {
-  if (!state.room || !canControl()) return;
-  syncClient.send({
-    type: 'playback_action',
-    action: 'rate',
-    playbackRate: Number(el.rateSelect.value),
-  });
+  if (!state.room) return;
+  syncClient.send({ type: 'playback_action', action: 'rate', playbackRate: Number(el.rateSelect.value) });
 });
 
 el.subtitleFileInput.addEventListener('change', async () => {
@@ -971,48 +705,6 @@ el.clearSubtitleBtn.addEventListener('click', () => {
   player.clearSubtitle();
   el.clearSubtitleBtn.classList.add('hidden');
   showToast('Đã tắt phụ đề.');
-});
-
-// Load stream & Add to queue
-el.loadStreamForm.addEventListener('submit', (event) => {
-  event.preventDefault();
-  if (!state.room || !canControl()) return;
-  const rawUrl = el.roomStreamUrlInput.value.trim();
-  if (!rawUrl) return;
-  const url = unwrapStreamUrl(rawUrl);
-  if (url && url !== rawUrl) {
-    el.roomStreamUrlInput.value = url;
-    showToast('Đã tự tách link .m3u8 trực tiếp từ link player nhúng.');
-  }
-  syncClient.send({
-    type: 'playback_action',
-    action: 'load_stream',
-    streamUrl: url,
-    streamTitle: el.roomStreamTitleInput.value.trim() || 'Nguồn phát hiện tại',
-    useProxy: el.roomUseProxyCheckbox.checked,
-    autoPlay: true,
-  });
-});
-
-el.addToQueueBtn.addEventListener('click', () => {
-  if (!state.room || !canControl()) return;
-  const rawUrl = el.roomStreamUrlInput.value.trim();
-  if (!rawUrl) {
-    showToast('Vui lòng dán link .m3u8 trước khi thêm vào danh sách.', { error: true });
-    return;
-  }
-  const url = unwrapStreamUrl(rawUrl);
-  if (url && url !== rawUrl) {
-    showToast('Đã tự tách link .m3u8 trực tiếp từ link player nhúng.');
-  }
-  syncClient.send({
-    type: 'queue_add',
-    title: el.roomStreamTitleInput.value.trim(),
-    url,
-    useProxy: el.roomUseProxyCheckbox.checked,
-  });
-  el.roomStreamTitleInput.value = '';
-  el.roomStreamUrlInput.value = '';
 });
 
 // Sidebar tabs
@@ -1046,18 +738,7 @@ document.querySelectorAll('.reaction-btn').forEach((btn) => {
   });
 });
 
-// Host settings
-el.settingHostOnly.addEventListener('change', () => {
-  if (!isHost()) return;
-  syncClient.send({ type: 'update_settings', hostControlOnly: el.settingHostOnly.checked });
-});
-
-el.settingIsPublic.addEventListener('change', () => {
-  if (!isHost()) return;
-  syncClient.send({ type: 'update_settings', isPublic: el.settingIsPublic.checked });
-});
-
-// Keyboard shortcuts inside watch room
+// Keyboard shortcuts
 window.addEventListener('keydown', (event) => {
   if (!state.room) return;
   const tag = event.target?.tagName?.toLowerCase();
@@ -1069,7 +750,6 @@ window.addEventListener('keydown', (event) => {
   switch (event.key.toLowerCase()) {
     case ' ':
       event.preventDefault();
-      if (!canControl()) return;
       if (video.paused) {
         video.play().catch(() => {});
       } else {
@@ -1078,13 +758,15 @@ window.addEventListener('keydown', (event) => {
       break;
     case 'arrowright':
       event.preventDefault();
-      if (!canControl() || !Number.isFinite(video.currentTime)) return;
-      video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 5);
+      if (Number.isFinite(video.currentTime)) {
+        video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 5);
+      }
       break;
     case 'arrowleft':
       event.preventDefault();
-      if (!canControl() || !Number.isFinite(video.currentTime)) return;
-      video.currentTime = Math.max(0, video.currentTime - 5);
+      if (Number.isFinite(video.currentTime)) {
+        video.currentTime = Math.max(0, video.currentTime - 5);
+      }
       break;
     case 'm':
       video.muted = !video.muted;
@@ -1106,11 +788,12 @@ window.addEventListener('keydown', (event) => {
 
 // ================= INIT =================
 restoreDisplayName();
-loadBootstrapData();
+loadBootstrapFlags();
 syncClient.connect();
 
 const initialRoomCode = extractRoomCodeFromLocation();
 if (initialRoomCode) {
+  setLobbyMode('join');
   el.joinRoomCode.value = initialRoomCode;
   checkRoomMetadata(initialRoomCode);
   if (el.joinDisplayName.value.trim()) {
