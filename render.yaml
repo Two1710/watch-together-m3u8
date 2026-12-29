@@ -2,7 +2,6 @@ services:
   - type: web
     name: watch-together-m3u8
     runtime: node
-    region: singapore
     plan: free
     buildCommand: npm install --omit=dev
     startCommand: npm start
