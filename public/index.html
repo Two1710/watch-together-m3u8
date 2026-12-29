@@ -2,16 +2,16 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Rạp Chung — Xem Phim Cùng Nhau</title>
-  <meta name="description" content="Tìm phim và xem chung đồng bộ theo thời gian thực cùng bạn bè." />
+  <meta name="description" content="Tìm phim, chọn tập và xem chung đồng bộ theo thời gian thực cùng bạn bè." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23e5a93c'/%3E%3Cpolygon points='12,9 24,16 12,23' fill='%23141008'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=6" />
+  <link rel="stylesheet" href="/css/style.css?v=7" />
   <script defer src="/vendor/hls.min.js"></script>
-  <script type="module" src="/js/app.js?v=6"></script>
+  <script type="module" src="/js/app.js?v=7"></script>
 </head>
 <body>
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
@@ -26,79 +26,97 @@
       <span id="lobbyConnectionStatus" class="status-pill status-neutral">Đang kết nối…</span>
     </header>
 
-    <main class="lobby-center">
-      <div class="hero-copy">
-        <h1>Xem phim chung, cùng một nhịp.</h1>
-        <p>Tìm phim ngay tại rạp, tạo phòng trong vài giây và xem đồng bộ từng khung hình cùng bạn bè.</p>
-      </div>
-
-      <section class="auth-card" aria-label="Tạo hoặc tham gia phòng chiếu">
-        <div class="mode-switch" role="tablist">
-          <button id="modeCreateBtn" type="button" class="mode-btn active" data-mode="create" role="tab" aria-selected="true">
-            Tạo phòng mới
-          </button>
-          <button id="modeJoinBtn" type="button" class="mode-btn" data-mode="join" role="tab" aria-selected="false">
-            Vào bằng mã
-          </button>
+    <main class="lobby-main">
+      <!-- Top Entry Card -->
+      <section class="entry-section">
+        <div class="hero-copy">
+          <h1>Xem phim chung, rõ nét và đồng bộ.</h1>
+          <p>Chọn phim ngay bên dưới hoặc tìm theo tên, rồi tạo phòng gửi bạn bè vào xem cùng lúc.</p>
         </div>
 
-        <!-- Create Room: ONLY Room Name, Username, Movie Search -->
-        <form id="createRoomForm" class="card-form active">
-          <div class="field">
-            <label for="createRoomName">Tên phòng</label>
-            <input id="createRoomName" type="text" maxlength="80" placeholder="Ví dụ: Đêm phim cuối tuần" required />
+        <div class="auth-card" aria-label="Tạo hoặc tham gia phòng chiếu">
+          <div class="mode-switch" role="tablist">
+            <button id="modeCreateBtn" type="button" class="mode-btn active" data-mode="create" role="tab" aria-selected="true">
+              Tạo phòng mới
+            </button>
+            <button id="modeJoinBtn" type="button" class="mode-btn" data-mode="join" role="tab" aria-selected="false">
+              Vào bằng mã
+            </button>
           </div>
 
-          <div class="field">
-            <label for="createDisplayName">Tên người dùng</label>
-            <input id="createDisplayName" type="text" maxlength="32" placeholder="Nhập tên hiển thị của bạn" required />
-          </div>
-
-          <div class="field search-field">
-            <label for="createMovieSearch">Tìm phim</label>
-            <div class="search-box-wrap">
-              <input id="createMovieSearch" type="search" autocomplete="off" placeholder="Gõ tên phim để tìm (hoặc dán link .m3u8)…" />
-              <div id="createSearchDropdown" class="search-dropdown hidden" role="listbox"></div>
-            </div>
-
-            <!-- Selected movie preview + episode picker -->
-            <div id="createSelectedMovie" class="selected-movie hidden">
-              <img id="createSelectedPoster" class="selected-poster" alt="" />
-              <div class="selected-meta">
-                <strong id="createSelectedTitle" class="selected-title"></strong>
-                <span id="createSelectedSub" class="selected-sub"></span>
-                <div id="createEpisodePickers" class="selected-pickers hidden">
-                  <select id="createServerSelect" aria-label="Chọn server"></select>
-                  <select id="createEpisodeSelect" aria-label="Chọn tập"></select>
-                </div>
+          <!-- Create Room: ONLY Room Name, Username, Movie Search -->
+          <form id="createRoomForm" class="card-form active">
+            <div class="form-grid-two">
+              <div class="field">
+                <label for="createRoomName">Tên phòng</label>
+                <input id="createRoomName" type="text" maxlength="80" placeholder="VD: Phim tối nay" required />
               </div>
-              <button id="clearCreateMovieBtn" type="button" class="icon-clear" title="Chọn phim khác">✕</button>
+
+              <div class="field">
+                <label for="createDisplayName">Tên người dùng</label>
+                <input id="createDisplayName" type="text" maxlength="32" placeholder="VD: Minh" required />
+              </div>
             </div>
-          </div>
 
-          <button id="createRoomBtn" type="submit" class="btn btn-primary btn-full">
-            Tạo phòng &amp; Bắt đầu xem
-          </button>
-        </form>
+            <div class="field">
+              <label for="createMovieSearch">Tìm phim</label>
+              <div class="search-inline">
+                <input id="createMovieSearch" type="search" autocomplete="off" placeholder="Gõ tên phim để lọc danh sách bên dưới (hoặc dán link .m3u8)…" />
+                <button id="createDirectUrlBtn" type="button" class="btn btn-secondary btn-sm hidden">Dùng link này</button>
+              </div>
 
-        <!-- Join Room: ONLY Username & Room Code -->
-        <form id="joinRoomForm" class="card-form">
-          <p id="joinRoomPreview" class="room-preview hidden"></p>
+              <!-- Selected movie preview -->
+              <div id="createSelectedMovie" class="selected-movie hidden">
+                <img id="createSelectedPoster" class="selected-poster" alt="" />
+                <div class="selected-meta">
+                  <strong id="createSelectedTitle" class="selected-title"></strong>
+                  <span id="createSelectedSub" class="selected-sub"></span>
+                  <div id="createEpisodePickers" class="selected-pickers hidden">
+                    <select id="createServerSelect" aria-label="Chọn server"></select>
+                    <select id="createEpisodeSelect" aria-label="Chọn tập"></select>
+                  </div>
+                </div>
+                <button id="clearCreateMovieBtn" type="button" class="icon-clear" title="Chọn phim khác">✕</button>
+              </div>
+            </div>
 
-          <div class="field">
-            <label for="joinDisplayName">Tên người dùng</label>
-            <input id="joinDisplayName" type="text" maxlength="32" placeholder="Nhập tên hiển thị của bạn" required />
-          </div>
+            <button id="createRoomBtn" type="submit" class="btn btn-primary btn-full">
+              Tạo phòng &amp; Bắt đầu xem
+            </button>
+          </form>
 
-          <div class="field">
-            <label for="joinRoomCode">Mã phòng</label>
-            <input id="joinRoomCode" class="mono-input" type="text" maxlength="6" placeholder="VD: K7M2QP" required />
-          </div>
+          <!-- Join Room: ONLY Username & Room Code -->
+          <form id="joinRoomForm" class="card-form">
+            <p id="joinRoomPreview" class="room-preview hidden"></p>
 
-          <button id="joinRoomBtn" type="submit" class="btn btn-primary btn-full">
-            Vào phòng xem chung
-          </button>
-        </form>
+            <div class="form-grid-two">
+              <div class="field">
+                <label for="joinDisplayName">Tên người dùng</label>
+                <input id="joinDisplayName" type="text" maxlength="32" placeholder="VD: Lan" required />
+              </div>
+
+              <div class="field">
+                <label for="joinRoomCode">Mã phòng</label>
+                <input id="joinRoomCode" class="mono-input" type="text" maxlength="6" placeholder="K7M2QP" required />
+              </div>
+            </div>
+
+            <button id="joinRoomBtn" type="submit" class="btn btn-primary btn-full">
+              Vào phòng xem chung
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Visual Browseable Movie Poster Catalog -->
+      <section class="catalog-section" aria-label="Kho phim">
+        <div class="catalog-head">
+          <h2 id="lobbyCatalogHeading">Phim mới cập nhật</h2>
+          <span id="lobbyCatalogHint" class="catalog-hint">Chạm vào phim để chọn</span>
+        </div>
+        <div id="lobbyMovieGrid" class="poster-grid">
+          <p class="catalog-state">Đang tải danh sách phim mới…</p>
+        </div>
       </section>
     </main>
   </div>
@@ -107,24 +125,21 @@
   <div id="roomView" class="room-shell hidden">
     <header class="room-topbar">
       <div class="topbar-left">
-        <button id="leaveRoomBtn" type="button" class="btn btn-ghost btn-sm" title="Rời phòng về sảnh">
-          ← Rời phòng
+        <button id="leaveRoomBtn" type="button" class="btn-icon-text" title="Rời phòng về sảnh">
+          ← <span class="hide-xs">Rời</span>
         </button>
         <div class="room-identity">
           <h1 id="roomTitleDisplay" class="room-name">Phòng chiếu</h1>
-          <button id="copyInviteBtn" type="button" class="code-pill" title="Sao chép link mời bạn bè">
-            <span id="roomCodeDisplay" class="mono">------</span>
-            <span class="copy-tag">Sao chép link</span>
-          </button>
         </div>
       </div>
 
       <div class="topbar-right">
         <span id="syncStatusPill" class="status-pill status-neutral">Đang đồng bộ…</span>
-        <button id="resyncBtn" type="button" class="btn btn-ghost btn-sm" title="Ép đồng bộ ngay với phòng">
-          Đồng bộ
+        <button id="copyInviteBtn" type="button" class="code-pill" title="Sao chép link mời bạn bè">
+          <span id="roomCodeDisplay" class="mono">------</span>
+          <span class="copy-tag">Mời</span>
         </button>
-        <button id="theaterModeBtn" type="button" class="btn btn-ghost btn-sm" title="Chế độ rạp rộng (phím T)">
+        <button id="theaterModeBtn" type="button" class="btn btn-ghost btn-sm hide-mobile" title="Chế độ rạp rộng (phím T)">
           Rạp rộng
         </button>
       </div>
@@ -133,138 +148,188 @@
     <main id="roomWorkspace" class="room-workspace">
       <!-- Primary Video Stage -->
       <section class="stage-column">
-        <div class="player-frame" id="playerFrame">
-          <video id="videoPlayer" controls playsinline webkit-playsinline preload="metadata"></video>
+        <div class="player-sticky-wrap">
+          <div class="player-frame" id="playerFrame">
+            <video id="videoPlayer" controls playsinline webkit-playsinline preload="metadata"></video>
 
-          <div id="reactionOverlay" class="reaction-overlay" aria-hidden="true"></div>
+            <div id="reactionOverlay" class="reaction-overlay" aria-hidden="true"></div>
 
-          <div id="emptyStreamOverlay" class="video-overlay hidden">
-            <div class="overlay-card">
-              <p class="overlay-title">Chưa chọn phim</p>
-              <p class="overlay-desc">Tìm phim ở thanh tìm kiếm bên dưới để bắt đầu chiếu cho cả phòng.</p>
+            <div id="emptyStreamOverlay" class="video-overlay hidden">
+              <div class="overlay-card">
+                <p class="overlay-title">Chưa chọn phim</p>
+                <p class="overlay-desc">Bấm <strong>Đổi phim</strong> bên dưới để tìm phim chiếu cho cả phòng.</p>
+                <button id="emptyOpenCatalogBtn" type="button" class="btn btn-primary">Chọn phim ngay</button>
+              </div>
             </div>
-          </div>
 
-          <div id="autoplayOverlay" class="video-overlay hidden">
-            <div class="overlay-card">
-              <p class="overlay-title">Phòng đang phát phim</p>
-              <p class="overlay-desc">Nhấn để đồng bộ đúng khung hình và bật âm thanh.</p>
-              <button id="unlockAutoplayBtn" type="button" class="btn btn-primary">
-                Đồng bộ &amp; Xem ngay
+            <div id="autoplayOverlay" class="video-overlay hidden">
+              <div class="overlay-card">
+                <p class="overlay-title">Phòng đang phát phim</p>
+                <p class="overlay-desc">Chạm nút bên dưới để vào đúng khung hình và bật âm thanh.</p>
+                <button id="unlockAutoplayBtn" type="button" class="btn btn-primary">
+                  Đồng bộ &amp; Xem ngay
+                </button>
+              </div>
+            </div>
+
+            <div id="playerErrorBanner" class="error-banner hidden" role="alert">
+              <span id="playerErrorText">Không thể tải nguồn phát.</span>
+              <button id="retryWithProxyBtn" type="button" class="btn btn-sm btn-secondary hidden">
+                Thử qua Proxy
               </button>
             </div>
           </div>
-
-          <div id="playerErrorBanner" class="error-banner hidden" role="alert">
-            <span id="playerErrorText">Không thể tải nguồn phát.</span>
-            <button id="retryWithProxyBtn" type="button" class="btn btn-sm btn-secondary hidden">
-              Thử lại qua Proxy
-            </button>
-          </div>
         </div>
 
-        <!-- Movie Search + Player Controls -->
-        <div class="stage-toolbar">
-          <div class="room-search-row">
-            <div class="search-box-wrap">
-              <input id="roomMovieSearch" type="search" autocomplete="off" placeholder="Tìm phim khác để chiếu cho cả phòng (hoặc dán link .m3u8)…" />
-              <div id="roomSearchDropdown" class="search-dropdown hidden" role="listbox"></div>
-            </div>
-          </div>
-
-          <div class="toolbar-meta">
+        <!-- Clean Action Bar Directly Under Video -->
+        <div class="watch-bar">
+          <div class="watch-title-row">
             <div class="now-playing-info">
               <span class="now-label">Đang chiếu</span>
               <strong id="nowPlayingLabel" class="now-title">Chưa chọn phim</strong>
             </div>
 
-            <div class="utility-controls">
-              <label class="inline-select">
-                <span>Chất lượng</span>
-                <select id="qualitySelect" disabled>
-                  <option value="-1">Tự động</option>
-                </select>
-              </label>
-
-              <label class="inline-select hidden" id="audioTrackWrap">
-                <span>Âm thanh</span>
-                <select id="audioTrackSelect"></select>
-              </label>
-
-              <label class="inline-select">
-                <span>Tốc độ</span>
-                <select id="rateSelect">
-                  <option value="0.5">0.5x</option>
-                  <option value="0.75">0.75x</option>
-                  <option value="1" selected>1.0x</option>
-                  <option value="1.25">1.25x</option>
-                  <option value="1.5">1.5x</option>
-                  <option value="2">2.0x</option>
-                </select>
-              </label>
-
-              <label class="btn btn-ghost btn-sm file-btn" title="Nạp phụ đề .srt hoặc .vtt">
-                <span>+ Phụ đề</span>
-                <input id="subtitleFileInput" type="file" accept=".vtt,.srt" hidden />
-              </label>
-              <button id="clearSubtitleBtn" type="button" class="btn btn-ghost btn-sm hidden">Tắt phụ đề</button>
+            <div class="quick-ep-nav hidden" id="quickEpNav">
+              <button id="prevEpBtn" type="button" class="btn btn-ghost btn-sm" title="Tập trước">‹ Trước</button>
+              <button id="nextEpBtn" type="button" class="btn btn-ghost btn-sm" title="Tập tiếp theo">Sau ›</button>
             </div>
+          </div>
 
-            <div class="reaction-bar" aria-label="Biểu cảm nhanh">
-              <button type="button" class="reaction-btn" data-emoji="🔥" title="Cháy quá">🔥</button>
-              <button type="button" class="reaction-btn" data-emoji="😂" title="Cười">😂</button>
-              <button type="button" class="reaction-btn" data-emoji="😱" title="Sốc">😱</button>
-              <button type="button" class="reaction-btn" data-emoji="❤️" title="Tim">❤️</button>
-              <button type="button" class="reaction-btn" data-emoji="👏" title="Vỗ tay">👏</button>
-              <button type="button" class="reaction-btn" data-emoji="🍿" title="Bắp rang">🍿</button>
-            </div>
+          <div class="watch-actions-row">
+            <button id="openCatalogBtn" type="button" class="btn btn-primary btn-sm">
+              Tìm &amp; Đổi phim
+            </button>
+            <button id="resyncBtn" type="button" class="btn btn-secondary btn-sm">
+              Đồng bộ ngay
+            </button>
+            <button id="togglePlayerSettingsBtn" type="button" class="btn btn-ghost btn-sm" aria-expanded="false">
+              Chất lượng &amp; Phụ đề
+            </button>
+          </div>
+
+          <!-- Collapsible Player Settings Drawer (keeps watch view super clean!) -->
+          <div id="playerSettingsDrawer" class="settings-drawer hidden">
+            <label class="inline-select">
+              <span>Chất lượng</span>
+              <select id="qualitySelect" disabled>
+                <option value="-1">Tự động</option>
+              </select>
+            </label>
+
+            <label class="inline-select hidden" id="audioTrackWrap">
+              <span>Âm thanh</span>
+              <select id="audioTrackSelect"></select>
+            </label>
+
+            <label class="inline-select">
+              <span>Tốc độ</span>
+              <select id="rateSelect">
+                <option value="0.5">0.5x</option>
+                <option value="0.75">0.75x</option>
+                <option value="1" selected>1.0x</option>
+                <option value="1.25">1.25x</option>
+                <option value="1.5">1.5x</option>
+                <option value="2">2.0x</option>
+              </select>
+            </label>
+
+            <label class="btn btn-secondary btn-sm file-btn">
+              <span>+ Nạp phụ đề (.srt / .vtt)</span>
+              <input id="subtitleFileInput" type="file" accept=".vtt,.srt" hidden />
+            </label>
+            <button id="clearSubtitleBtn" type="button" class="btn btn-ghost btn-sm hidden">Tắt phụ đề</button>
           </div>
         </div>
-
-        <!-- Synced Episode & Server Selector (shown when a KKPhim movie is loaded) -->
-        <section id="episodePanel" class="episode-panel hidden" aria-label="Chọn tập phim">
-          <div class="episode-panel-head">
-            <span class="episode-heading">Danh sách tập</span>
-            <div id="roomServerTabs" class="server-tabs"></div>
-          </div>
-          <div id="roomEpisodeGrid" class="episode-grid"></div>
-        </section>
       </section>
 
-      <!-- Clean Right Sidebar -->
-      <aside class="sidebar-column" aria-label="Trò chuyện và người xem">
+      <!-- Unified Collaboration Sidebar (Chat | Episodes | Viewers) -->
+      <aside class="sidebar-column" aria-label="Trò chuyện, tập phim và người xem">
         <div class="tab-bar" role="tablist">
           <button type="button" class="tab-btn active" data-tab="chat" role="tab" aria-selected="true">
             Trò chuyện
+          </button>
+          <button type="button" class="tab-btn" data-tab="episodes" role="tab" aria-selected="false">
+            Tập phim (<span id="episodeCountBadge">0</span>)
           </button>
           <button type="button" class="tab-btn" data-tab="members" role="tab" aria-selected="false">
             Người xem (<span id="memberCountBadge">0</span>)
           </button>
         </div>
 
+        <!-- Chat Tab -->
         <div id="tabChat" class="tab-panel active">
           <div id="chatMessages" class="chat-feed" aria-live="polite"></div>
+
+          <div class="reaction-strip" aria-label="Thả biểu cảm">
+            <button type="button" class="reaction-btn" data-emoji="🔥" title="Cháy quá">🔥</button>
+            <button type="button" class="reaction-btn" data-emoji="😂" title="Cười">😂</button>
+            <button type="button" class="reaction-btn" data-emoji="😱" title="Sốc">😱</button>
+            <button type="button" class="reaction-btn" data-emoji="❤️" title="Tim">❤️</button>
+            <button type="button" class="reaction-btn" data-emoji="👏" title="Vỗ tay">👏</button>
+            <button type="button" class="reaction-btn" data-emoji="🍿" title="Bắp rang">🍿</button>
+          </div>
+
           <form id="chatForm" class="chat-form">
             <input id="chatInput" type="text" maxlength="500" placeholder="Nhắn tin với cả phòng…" autocomplete="off" />
             <button type="submit" class="btn btn-primary btn-sm">Gửi</button>
           </form>
         </div>
 
+        <!-- Episodes Tab -->
+        <div id="tabEpisodes" class="tab-panel">
+          <div id="episodeEmptyState" class="panel-empty">
+            <p>Phòng đang phát nguồn đơn hoặc chưa chọn phim từ kho.</p>
+            <button id="episodesOpenCatalogBtn" type="button" class="btn btn-secondary btn-sm">
+              Mở kho phim
+            </button>
+          </div>
+          <div id="episodeTabContent" class="episodes-body hidden">
+            <div id="roomServerTabs" class="server-tabs"></div>
+            <div id="roomEpisodeGrid" class="episode-grid"></div>
+          </div>
+        </div>
+
+        <!-- Members Tab -->
         <div id="tabMembers" class="tab-panel">
           <div id="membersList" class="members-list"></div>
-          <div class="shortcuts-help">
+          <div class="invite-box">
+            <span class="invite-label">Mã phòng hiện tại</span>
+            <div class="invite-row">
+              <strong id="sidebarRoomCode" class="mono">------</strong>
+              <button id="sidebarCopyInviteBtn" type="button" class="btn btn-secondary btn-sm">Sao chép link</button>
+            </div>
+          </div>
+          <div class="shortcuts-help hide-mobile">
             <h3>Phím tắt</h3>
             <ul>
               <li><kbd>Space</kbd> Phát / Tạm dừng</li>
               <li><kbd>←</kbd> <kbd>→</kbd> Tua ±5 giây</li>
               <li><kbd>F</kbd> Toàn màn hình</li>
               <li><kbd>M</kbd> Tắt / Bật tiếng</li>
-              <li><kbd>T</kbd> Chế độ rạp rộng</li>
+              <li><kbd>T</kbd> Rạp rộng</li>
             </ul>
           </div>
         </div>
       </aside>
     </main>
+  </div>
+
+  <!-- ================= ROOM MOVIE BROWSER MODAL ================= -->
+  <div id="catalogModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="catalogModalTitle">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2 id="catalogModalTitle">Tìm &amp; Đổi phim cho cả phòng</h2>
+        <button id="closeCatalogModalBtn" type="button" class="icon-clear" title="Đóng">✕</button>
+      </div>
+      <div class="modal-search-bar">
+        <input id="modalMovieSearch" type="search" autocomplete="off" placeholder="Gõ tên phim cần tìm (hoặc dán link .m3u8)…" />
+        <button id="modalDirectUrlBtn" type="button" class="btn btn-primary btn-sm hidden">Phát link này</button>
+      </div>
+      <div class="modal-body">
+        <p id="modalCatalogHeading" class="modal-subheading">Phim mới cập nhật</p>
+        <div id="modalMovieGrid" class="poster-grid modal-grid"></div>
+      </div>
+    </div>
   </div>
 </body>
 </html>
