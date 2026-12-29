@@ -1,6 +1,6 @@
-import { computeTargetTime, evaluateDriftCorrection } from '/js/syncMath.js?v=7';
-import { HlsCinemaPlayer, unwrapStreamUrl } from '/js/player.js?v=7';
-import { RoomSyncClient } from '/js/sync.js?v=7';
+import { computeTargetTime, evaluateDriftCorrection } from '/js/syncMath.js?v=8';
+import { HlsCinemaPlayer, unwrapStreamUrl } from '/js/player.js?v=8';
+import { RoomSyncClient } from '/js/sync.js?v=8';
 
 const STORAGE_NAME_KEY = 'rapchung_display_name';
 
@@ -715,7 +715,11 @@ const player = new HlsCinemaPlayer(el.videoPlayer, {
 
   onReady() {
     if (state.room?.playback?.streamUrl) {
-      applyAuthoritativePlayback(state.room.playback, { forceSeek: true, allowSourceLoad: false });
+      const target = computeTargetTime(state.room.playback, syncClient.getEstimatedServerNowMs());
+      applyAuthoritativePlayback(state.room.playback, {
+        forceSeek: target > 1.5,
+        allowSourceLoad: false,
+      });
     }
   },
 
@@ -765,7 +769,7 @@ const syncClient = new RoomSyncClient({
         enterRoomState(msg.memberId, msg.room);
         break;
 
-      case 'playback_update':
+      case 'playback_update': {
         if (!state.room) return;
         state.room.stateVersion = msg.stateVersion;
         state.room.playback = msg.playback;
@@ -775,11 +779,21 @@ const syncClient = new RoomSyncClient({
           msg.playback.serverName,
           msg.playback.episodeName
         );
+        // Never echo-seek back onto the member who just triggered play/pause/seek/rate locally
+        const isOwnEcho =
+          Boolean(msg.actorId && msg.actorId === state.memberId) &&
+          msg.reason !== 'load_stream' &&
+          msg.reason !== 'resync' &&
+          msg.reason !== 'toggle_proxy';
+        if (isOwnEcho) {
+          return;
+        }
         applyAuthoritativePlayback(msg.playback, {
           forceSeek: msg.reason === 'seek' || msg.reason === 'load_stream' || msg.reason === 'resync',
           allowSourceLoad: true,
         });
         break;
+      }
 
       case 'room_members':
         if (!state.room) return;
@@ -814,7 +828,41 @@ const syncClient = new RoomSyncClient({
 
 // ================= PLAYBACK SYNC =================
 
-async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSourceLoad = true } = {}) {
+function clearPendingRemoteSeek() {
+  state.pendingRemoteSeek = false;
+  if (state.pendingRemoteSeekTimer) {
+    window.clearTimeout(state.pendingRemoteSeekTimer);
+    state.pendingRemoteSeekTimer = null;
+  }
+}
+
+function performProgrammaticSeek(video, targetSec) {
+  if (!video || video.readyState < 1) return false;
+  const safeSeek = Number.isFinite(video.duration)
+    ? Math.min(Math.max(0, targetSec), Math.max(0, video.duration - 0.1))
+    : Math.max(0, targetSec);
+
+  if (Math.abs((video.currentTime || 0) - safeSeek) < 0.35) {
+    return false;
+  }
+
+  clearPendingRemoteSeek();
+  state.pendingRemoteSeek = true;
+  state.lastRemoteSeekAt = Date.now();
+  state.pendingRemoteSeekTimer = window.setTimeout(() => {
+    state.pendingRemoteSeek = false;
+    state.pendingRemoteSeekTimer = null;
+  }, 6000);
+
+  suppressLocalEvents(1000);
+  video.currentTime = safeSeek;
+  return true;
+}
+
+async function applyAuthoritativePlayback(
+  playback,
+  { forceSeek = false, allowSourceLoad = true, fromWatchdog = false } = {}
+) {
   if (!playback) return;
 
   if (!playback.streamUrl) {
@@ -834,7 +882,9 @@ async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSo
   const targetTime = computeTargetTime(playback, serverNowMs);
 
   if (sourceChanged && allowSourceLoad) {
-    suppressLocalEvents(800);
+    clearPendingRemoteSeek();
+    state.lastRemoteSeekAt = Date.now();
+    suppressLocalEvents(1500);
     player.load(playback.streamUrl, {
       useProxy: playback.useProxy,
       startPosition: targetTime,
@@ -848,6 +898,18 @@ async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSo
   if ('preservesPitch' in video) video.preservesPitch = true;
   if ('webkitPreservesPitch' in video) video.webkitPreservesPitch = true;
 
+  // When watching solo, don't fight the local HLS decoder with automatic drift corrections
+  const memberCount = state.room?.members?.length || 1;
+  if (fromWatchdog && memberCount <= 1) {
+    if (Math.abs(video.playbackRate - baseRate) >= 0.015) {
+      video.playbackRate = baseRate;
+    }
+    if (syncClient.connected) {
+      setSyncPill(state.rttMs !== null ? `${state.rttMs}ms` : 'Đồng bộ', 'ok');
+    }
+    return;
+  }
+
   const decision = evaluateDriftCorrection({
     localTime: Number.isFinite(video.currentTime) ? video.currentTime : 0,
     targetTime,
@@ -856,20 +918,22 @@ async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSo
     forceSeek,
   });
 
+  const seekCooldownActive = Date.now() - (state.lastRemoteSeekAt || 0) < 5000;
+
   if (decision.action === 'seek') {
-    suppressLocalEvents(420);
-    if (video.readyState >= 1) {
-      const safeSeek = Number.isFinite(video.duration)
-        ? Math.min(decision.targetTime, Math.max(0, video.duration - 0.1))
-        : decision.targetTime;
-      video.currentTime = Math.max(0, safeSeek);
+    if (forceSeek || (!seekCooldownActive && !state.pendingRemoteSeek)) {
+      performProgrammaticSeek(video, decision.targetTime);
     }
-    video.playbackRate = baseRate;
+    if (Math.abs(video.playbackRate - baseRate) >= 0.015) {
+      video.playbackRate = baseRate;
+    }
   } else if (decision.action === 'rate') {
-    video.playbackRate = decision.adjustedRate;
+    if (Math.abs(video.playbackRate - decision.adjustedRate) >= 0.015) {
+      video.playbackRate = decision.adjustedRate;
+    }
     setSyncPill(`Bắt kịp ${decision.driftSec > 0 ? '+' : ''}${decision.driftSec.toFixed(1)}s`, 'warn');
   } else {
-    if (video.playbackRate !== baseRate) {
+    if (Math.abs(video.playbackRate - baseRate) >= 0.015) {
       video.playbackRate = baseRate;
     }
     if (syncClient.connected) {
@@ -878,8 +942,8 @@ async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSo
   }
 
   if (playback.isPlaying) {
-    if (video.paused) {
-      suppressLocalEvents(420);
+    if (video.paused && !fromWatchdog) {
+      suppressLocalEvents(650);
       try {
         await video.play();
         el.autoplayOverlay.classList.add('hidden');
@@ -890,7 +954,7 @@ async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSo
   } else {
     el.autoplayOverlay.classList.add('hidden');
     if (!video.paused) {
-      suppressLocalEvents(420);
+      suppressLocalEvents(650);
       video.pause();
     }
   }
@@ -900,9 +964,16 @@ function startDriftWatchdog() {
   stopDriftWatchdog();
   state.driftTimer = window.setInterval(() => {
     if (!state.room || !state.room.playback?.streamUrl) return;
-    if (!el.videoPlayer || el.videoPlayer.readyState < 2 || el.videoPlayer.seeking) return;
-    applyAuthoritativePlayback(state.room.playback, { forceSeek: false, allowSourceLoad: false });
-  }, 500);
+    if (!state.room.playback.isPlaying) return;
+    if (!el.videoPlayer || el.videoPlayer.readyState < 3 || el.videoPlayer.seeking || state.pendingRemoteSeek) {
+      return;
+    }
+    applyAuthoritativePlayback(state.room.playback, {
+      forceSeek: false,
+      allowSourceLoad: false,
+      fromWatchdog: true,
+    });
+  }, 2000);
 }
 
 function stopDriftWatchdog() {
@@ -957,7 +1028,9 @@ function stopRoomKeepAlive() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && state.room) {
     requestScreenWakeLock();
-    syncClient.send({ type: 'sync_request' });
+    if ((state.room.members?.length || 0) > 1) {
+      syncClient.send({ type: 'sync_request' });
+    }
   }
 });
 
@@ -998,6 +1071,7 @@ function enterRoomState(memberId, room) {
 }
 
 function exitToLobby() {
+  clearPendingRemoteSeek();
   stopDriftWatchdog();
   stopRoomKeepAlive();
   releaseScreenWakeLock();
@@ -1325,9 +1399,22 @@ el.videoPlayer.addEventListener('pause', () => {
 });
 
 el.videoPlayer.addEventListener('seeked', () => {
-  if (!state.room || isSuppressingLocalEvents()) return;
+  if (!state.room) return;
+  // Consume programmatic seeks cleanly even if HLS took >1s to finish loading the segment
+  if (state.pendingRemoteSeek) {
+    clearPendingRemoteSeek();
+    return;
+  }
+  if (isSuppressingLocalEvents()) return;
+
+  // Ignore minor internal HLS start/discontinuity seeks already matching room time
+  const expectedTime = computeTargetTime(state.room.playback, syncClient.getEstimatedServerNowMs());
+  if (Math.abs((el.videoPlayer.currentTime || 0) - expectedTime) < 0.75) {
+    return;
+  }
+
   const now = Date.now();
-  if (now - state.lastSeekBroadcastAt < 150) return;
+  if (now - state.lastSeekBroadcastAt < 350) return;
   state.lastSeekBroadcastAt = now;
   syncClient.send({
     type: 'playback_action',
@@ -1352,9 +1439,11 @@ el.videoPlayer.addEventListener('waiting', () => {
 });
 
 el.videoPlayer.addEventListener('playing', () => {
-  if (state.wasBuffering && state.room?.playback) {
+  if (state.wasBuffering) {
     state.wasBuffering = false;
-    applyAuthoritativePlayback(state.room.playback, { forceSeek: false, allowSourceLoad: false });
+    if (syncClient.connected) {
+      setSyncPill(state.rttMs !== null ? `${state.rttMs}ms` : 'Đồng bộ', 'ok');
+    }
   }
 });
 

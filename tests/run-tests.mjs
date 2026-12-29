@@ -52,29 +52,38 @@ async function run() {
   await test('syncMath: drift correction tiers (none / rate / seek)', () => {
     const none = evaluateDriftCorrection({
       localTime: 50.0,
-      targetTime: 50.12,
+      targetTime: 50.45,
       baseRate: 1,
       isPlaying: true,
     });
     assert.equal(none.action, 'none');
 
-    const softBehind = evaluateDriftCorrection({
+    const softGentle = evaluateDriftCorrection({
       localTime: 50.0,
-      targetTime: 50.55,
+      targetTime: 51.0,
       baseRate: 1,
       isPlaying: true,
     });
-    assert.equal(softBehind.action, 'rate');
-    assert.ok(softBehind.adjustedRate >= 1.06 && softBehind.adjustedRate <= 1.12);
+    assert.equal(softGentle.action, 'rate');
+    assert.equal(softGentle.adjustedRate, 1.04);
+
+    const softMedium = evaluateDriftCorrection({
+      localTime: 50.0,
+      targetTime: 52.0,
+      baseRate: 1,
+      isPlaying: true,
+    });
+    assert.equal(softMedium.action, 'rate');
+    assert.equal(softMedium.adjustedRate, 1.07);
 
     const hardJump = evaluateDriftCorrection({
       localTime: 50.0,
-      targetTime: 51.25,
+      targetTime: 53.5,
       baseRate: 1,
       isPlaying: true,
     });
     assert.equal(hardJump.action, 'seek');
-    assert.equal(hardJump.targetTime, 51.25);
+    assert.equal(hardJump.targetTime, 53.5);
   });
 
   // 2. HLS proxy SSRF protection & playlist rewriter
