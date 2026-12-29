@@ -45,6 +45,10 @@ export function createAppServer({ enableProxy = process.env.ENABLE_HLS_PROXY !==
     res.sendFile(SYNC_MATH_FILE);
   });
 
+  app.get('/favicon.ico', (_req, res) => {
+    res.status(204).end();
+  });
+
   // Health check endpoint for Render
   app.get('/api/health', (_req, res) => {
     res.status(200).json({

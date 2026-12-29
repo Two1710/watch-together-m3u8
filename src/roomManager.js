@@ -41,19 +41,68 @@ export function sanitizeText(value, maxLen, fallback = '') {
   return cleaned.slice(0, maxLen);
 }
 
-export function sanitizeStreamUrl(rawUrl) {
+const WRAPPER_URL_PARAM_KEYS = ['url', 'src', 'file', 'm3u8', 'stream', 'link', 'source'];
+
+/**
+ * Unwrap common embed-player URLs such as:
+ *   https://player.phimapi.com/player/?url=https://a.kvp1226.com/.../index.m3u8
+ * Returns the inner HTTP(S) stream URL when the outer URL is a player wrapper.
+ */
+export function unwrapStreamUrl(rawUrl) {
   if (typeof rawUrl !== 'string') return '';
-  const trimmed = rawUrl.trim();
-  if (!trimmed || trimmed.length > 2048) return '';
-  try {
-    const parsed = new URL(trimmed);
+  let current = rawUrl.trim();
+  if (!current || current.length > 2048) return '';
+
+  for (let depth = 0; depth < 2; depth += 1) {
+    let parsed;
+    try {
+      parsed = new URL(current);
+    } catch {
+      return '';
+    }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return '';
     }
-    return parsed.toString();
+    // If outer pathname already points directly to an m3u8 playlist, stop unwrapping
+    if (/\.m3u8?$/i.test(parsed.pathname)) {
+      return parsed.toString();
+    }
+
+    let extracted = '';
+    for (const key of WRAPPER_URL_PARAM_KEYS) {
+      const val = parsed.searchParams.get(key);
+      if (val && /^https?:\/\//i.test(val.trim())) {
+        // Preserve inner query params if the wrapper passed an unencoded URL like ?url=https://...m3u8?a=1&b=2
+        const rawQuery = parsed.search.slice(1);
+        const unencodedMatch = rawQuery.match(new RegExp(`(?:^|&)${key}=(https?:\\/\\/.+)$`, 'i'));
+        if (unencodedMatch && !/%3a%2f%2f/i.test(unencodedMatch[1])) {
+          extracted = unencodedMatch[1].trim();
+        } else {
+          extracted = val.trim();
+        }
+        break;
+      }
+    }
+
+    if (!extracted) {
+      return parsed.toString();
+    }
+    current = extracted;
+  }
+
+  try {
+    const finalParsed = new URL(current);
+    if (finalParsed.protocol !== 'http:' && finalParsed.protocol !== 'https:') {
+      return '';
+    }
+    return finalParsed.toString();
   } catch {
     return '';
   }
+}
+
+export function sanitizeStreamUrl(rawUrl) {
+  return unwrapStreamUrl(rawUrl);
 }
 
 export function normalizeRoomCode(rawCode) {

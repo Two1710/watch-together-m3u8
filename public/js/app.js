@@ -1,5 +1,5 @@
 import { computeTargetTime, evaluateDriftCorrection } from '/js/syncMath.js';
-import { HlsCinemaPlayer } from '/js/player.js';
+import { HlsCinemaPlayer, unwrapStreamUrl } from '/js/player.js';
 import { RoomSyncClient } from '/js/sync.js';
 
 const STORAGE_NAME_KEY = 'rapchung_display_name';
@@ -770,12 +770,19 @@ el.createRoomForm.addEventListener('submit', async (event) => {
   el.createRoomBtn.disabled = true;
 
   try {
+    const rawStreamUrl = el.createStreamUrl.value.trim();
+    const cleanedStreamUrl = unwrapStreamUrl(rawStreamUrl);
+    if (rawStreamUrl && cleanedStreamUrl && cleanedStreamUrl !== rawStreamUrl) {
+      el.createStreamUrl.value = cleanedStreamUrl;
+      showToast('Đã tự tách link .m3u8 trực tiếp từ link player nhúng.');
+    }
+
     const res = await fetch('/api/rooms', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: el.createRoomName.value.trim(),
-        streamUrl: el.createStreamUrl.value.trim(),
+        streamUrl: cleanedStreamUrl,
         streamTitle: el.createStreamTitle.value.trim(),
         useProxy: el.createUseProxy.checked,
         hostControlOnly: el.createHostOnly.checked,
@@ -970,8 +977,13 @@ el.clearSubtitleBtn.addEventListener('click', () => {
 el.loadStreamForm.addEventListener('submit', (event) => {
   event.preventDefault();
   if (!state.room || !canControl()) return;
-  const url = el.roomStreamUrlInput.value.trim();
-  if (!url) return;
+  const rawUrl = el.roomStreamUrlInput.value.trim();
+  if (!rawUrl) return;
+  const url = unwrapStreamUrl(rawUrl);
+  if (url && url !== rawUrl) {
+    el.roomStreamUrlInput.value = url;
+    showToast('Đã tự tách link .m3u8 trực tiếp từ link player nhúng.');
+  }
   syncClient.send({
     type: 'playback_action',
     action: 'load_stream',
@@ -984,10 +996,14 @@ el.loadStreamForm.addEventListener('submit', (event) => {
 
 el.addToQueueBtn.addEventListener('click', () => {
   if (!state.room || !canControl()) return;
-  const url = el.roomStreamUrlInput.value.trim();
-  if (!url) {
+  const rawUrl = el.roomStreamUrlInput.value.trim();
+  if (!rawUrl) {
     showToast('Vui lòng dán link .m3u8 trước khi thêm vào danh sách.', { error: true });
     return;
+  }
+  const url = unwrapStreamUrl(rawUrl);
+  if (url && url !== rawUrl) {
+    showToast('Đã tự tách link .m3u8 trực tiếp từ link player nhúng.');
   }
   syncClient.send({
     type: 'queue_add',

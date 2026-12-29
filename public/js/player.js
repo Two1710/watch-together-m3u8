@@ -4,6 +4,43 @@
  * and clean error reporting with CORS proxy retry hints.
  */
 
+const WRAPPER_URL_PARAM_KEYS = ['url', 'src', 'file', 'm3u8', 'stream', 'link', 'source'];
+
+export function unwrapStreamUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return '';
+  let current = rawUrl.trim();
+  if (!current) return '';
+
+  for (let depth = 0; depth < 2; depth += 1) {
+    let parsed;
+    try {
+      parsed = new URL(current);
+    } catch {
+      return current;
+    }
+    if (/\.m3u8?$/i.test(parsed.pathname)) {
+      return parsed.toString();
+    }
+    let extracted = '';
+    for (const key of WRAPPER_URL_PARAM_KEYS) {
+      const val = parsed.searchParams.get(key);
+      if (val && /^https?:\/\//i.test(val.trim())) {
+        const rawQuery = parsed.search.slice(1);
+        const unencodedMatch = rawQuery.match(new RegExp(`(?:^|&)${key}=(https?:\\/\\/.+)$`, 'i'));
+        if (unencodedMatch && !/%3a%2f%2f/i.test(unencodedMatch[1])) {
+          extracted = unencodedMatch[1].trim();
+        } else {
+          extracted = val.trim();
+        }
+        break;
+      }
+    }
+    if (!extracted) return parsed.toString();
+    current = extracted;
+  }
+  return current;
+}
+
 export function convertSrtToVtt(srtText) {
   const cleaned = String(srtText || '')
     .replace(/^\uFEFF/, '')
@@ -36,11 +73,12 @@ export class HlsCinemaPlayer {
   }
 
   buildResolvedUrl(rawUrl, useProxy) {
-    if (!rawUrl) return '';
+    const cleanUrl = unwrapStreamUrl(rawUrl);
+    if (!cleanUrl) return '';
     if (useProxy) {
-      return `/api/hls-proxy?url=${encodeURIComponent(rawUrl)}`;
+      return `/api/hls-proxy?url=${encodeURIComponent(cleanUrl)}`;
     }
-    return rawUrl;
+    return cleanUrl;
   }
 
   destroyHls() {
@@ -62,13 +100,14 @@ export class HlsCinemaPlayer {
   }
 
   load(rawUrl, { useProxy = false, startPosition = 0 } = {}) {
-    const resolvedUrl = this.buildResolvedUrl(rawUrl, useProxy);
+    const cleanUrl = unwrapStreamUrl(rawUrl);
+    const resolvedUrl = this.buildResolvedUrl(cleanUrl, useProxy);
     if (!resolvedUrl) {
       this.clearSource();
       return;
     }
 
-    this.currentUrl = rawUrl;
+    this.currentUrl = cleanUrl;
     this.currentUseProxy = Boolean(useProxy);
     this.destroyHls();
     this.callbacks.onErrorClear?.();
@@ -117,13 +156,19 @@ export class HlsCinemaPlayer {
         const likelyCorsOrNetwork =
           data.type === HlsLib.ErrorTypes.NETWORK_ERROR && !this.currentUseProxy;
         const detail = data.details || data.type || 'unknown';
-        const message = likelyCorsOrNetwork
-          ? `Không tải được nguồn m3u8 (${detail}). Nguồn có thể chặn CORS — thử bật Proxy CORS.`
-          : `Lỗi phát nguồn HLS (${detail}). Kiểm tra lại link .m3u8 hoặc thử nguồn khác.`;
+        let message;
+        if (detail === 'manifestParsingError') {
+          message =
+            'Link này không trả về tệp playlist #EXTM3U hợp lệ (có thể là trang HTML player nhúng hoặc link đã hết hạn). Hãy dán đúng link kết thúc bằng .m3u8.';
+        } else if (likelyCorsOrNetwork) {
+          message = `Không tải được nguồn m3u8 (${detail}). Nguồn có thể chặn CORS — thử bật Proxy CORS.`;
+        } else {
+          message = `Lỗi phát nguồn HLS (${detail}). Kiểm tra lại link .m3u8 hoặc thử bật Proxy CORS.`;
+        }
 
         this.callbacks.onError?.({
           message,
-          suggestProxy: likelyCorsOrNetwork,
+          suggestProxy: likelyCorsOrNetwork || (!this.currentUseProxy && detail === 'manifestLoadError'),
         });
       });
 

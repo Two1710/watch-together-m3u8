@@ -8,12 +8,13 @@ import {
 } from '../src/syncMath.js';
 import {
   isBlockedIP,
+  looksLikeM3u8Content,
   rewriteM3u8Playlist,
   validatePublicHttpUrl,
 } from '../src/hlsProxy.js';
-import { RoomManager } from '../src/roomManager.js';
+import { RoomManager, unwrapStreamUrl } from '../src/roomManager.js';
 import { createAppServer } from '../src/server.js';
-import { convertSrtToVtt } from '../public/js/player.js';
+import { convertSrtToVtt, unwrapStreamUrl as unwrapClientStreamUrl } from '../public/js/player.js';
 
 async function run() {
   let passed = 0;
@@ -136,12 +137,33 @@ async function run() {
     );
   });
 
-  // 3. SRT -> VTT converter
-  await test('player: converts SRT timestamps to WebVTT', () => {
+  // 3. SRT -> VTT converter & embed player URL unwrapper
+  await test('player: converts SRT timestamps to WebVTT and unwraps embed player URLs', () => {
     const srt = '1\r\n00:00:01,250 --> 00:00:04,500\r\nXin chào rạp phim!\r\n';
     const vtt = convertSrtToVtt(srt);
     assert.ok(vtt.startsWith('WEBVTT\n\n'));
     assert.ok(vtt.includes('00:00:01.250 --> 00:00:04.500'));
+
+    const phimapiEmbed =
+      'https://player.phimapi.com/player/?url=https://a.kvp1226.com/20261023/1yQicUf8/index.m3u8';
+    const expectedDirect = 'https://a.kvp1226.com/20261023/1yQicUf8/index.m3u8';
+    assert.equal(unwrapStreamUrl(phimapiEmbed), expectedDirect);
+    assert.equal(unwrapClientStreamUrl(phimapiEmbed), expectedDirect);
+
+    const encodedEmbed =
+      'https://player.example.com/?url=' + encodeURIComponent(expectedDirect);
+    assert.equal(unwrapStreamUrl(encodedEmbed), expectedDirect);
+    assert.equal(unwrapClientStreamUrl(encodedEmbed), expectedDirect);
+
+    const unencodedWithQuery =
+      'https://player.example.com/?url=https://cdn.example.com/v/index.m3u8?token=abc&exp=999';
+    assert.equal(
+      unwrapStreamUrl(unencodedWithQuery),
+      'https://cdn.example.com/v/index.m3u8?token=abc&exp=999'
+    );
+
+    assert.equal(looksLikeM3u8Content('#EXTM3U\n#EXT-X-VERSION:3'), true);
+    assert.equal(looksLikeM3u8Content('<!DOCTYPE html><html></html>'), false);
   });
 
   // 4. RoomManager logic
@@ -190,6 +212,9 @@ async function run() {
       const health = await healthRes.json();
       assert.equal(health.status, 'ok');
 
+      const faviconRes = await fetch(`${baseUrl}/favicon.ico`);
+      assert.equal(faviconRes.status, 204);
+
       const hlsBundleRes = await fetch(`${baseUrl}/vendor/hls.min.js`);
       assert.equal(hlsBundleRes.status, 200);
       const hlsText = await hlsBundleRes.text();
@@ -208,8 +233,8 @@ async function run() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: 'Đêm Phim',
-          streamUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
-          streamTitle: 'Mux Demo',
+          streamUrl: 'https://player.phimapi.com/player/?url=https://a.kvp1226.com/20261023/1yQicUf8/index.m3u8',
+          streamTitle: 'PhimAPI Embed Test',
         }),
       });
       assert.equal(createRes.status, 201);
@@ -254,6 +279,10 @@ async function run() {
         hostWs.send(JSON.stringify({ type: 'join_room', roomCode: created.code, displayName: 'Chủ' }));
         const hostJoined = await hostWs.waitFor((m) => m.type === 'room_state');
         assert.equal(hostJoined.room.members.length, 1);
+        assert.equal(
+          hostJoined.room.playback.streamUrl,
+          'https://a.kvp1226.com/20261023/1yQicUf8/index.m3u8'
+        );
 
         guestWs.send(JSON.stringify({ type: 'join_room', roomCode: created.code, displayName: 'Khách' }));
         const guestJoined = await guestWs.waitFor((m) => m.type === 'room_state');

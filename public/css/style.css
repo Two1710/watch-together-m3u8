@@ -569,6 +569,7 @@ input::placeholder {
 }
 
 .room-workspace.theater-mode .sidebar-column {
+  position: static;
   max-width: 900px;
   width: 100%;
   margin: 0 auto;
@@ -805,13 +806,15 @@ input::placeholder {
 
 /* ================= SIDEBAR ================= */
 .sidebar-column {
+  position: sticky;
+  top: 72px;
   display: flex;
   flex-direction: column;
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  height: calc(100vh - 96px);
-  min-height: 480px;
+  height: calc(100vh - 88px);
+  min-height: 440px;
   max-height: 820px;
   overflow: hidden;
 }
@@ -1118,6 +1121,7 @@ kbd {
   }
 
   .sidebar-column {
+    position: static;
     height: 460px;
   }
 }

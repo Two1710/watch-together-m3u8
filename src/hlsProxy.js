@@ -182,6 +182,7 @@ async function fetchSafeWithRedirects(initialUrl, rangeHeader) {
     const headers = {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       Accept: '*/*',
+      Referer: `${currentUrl.origin}/`,
     };
     if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader)) {
       headers.Range = rangeHeader;
@@ -218,6 +219,10 @@ async function fetchSafeWithRedirects(initialUrl, rangeHeader) {
   throw new Error('Không thể tải nguồn phát.');
 }
 
+export function looksLikeM3u8Content(text) {
+  return typeof text === 'string' && text.trimStart().startsWith('#EXTM3U');
+}
+
 /**
  * Express route handler for GET /api/hls-proxy?url=<encoded>
  */
@@ -248,10 +253,17 @@ export function createHlsProxyHandler({ enabled = true } = {}) {
       }
 
       const contentType = response.headers.get('content-type') || 'application/octet-stream';
+      const contentEncoding = response.headers.get('content-encoding') || '';
       const contentLengthHeader = Number(response.headers.get('content-length') || 0);
-      const isPlaylist = isM3u8Resource(finalUrl, contentType);
+      const declaredPlaylist = isM3u8Resource(finalUrl, contentType);
+      const maybeDisguisedPlaylist =
+        !declaredPlaylist &&
+        !req.headers.range &&
+        (contentType.toLowerCase().includes('text/') ||
+          contentType.toLowerCase().includes('octet-stream')) &&
+        (contentLengthHeader === 0 || contentLengthHeader <= MAX_PLAYLIST_BYTES);
 
-      if (isPlaylist) {
+      if (declaredPlaylist) {
         if (contentLengthHeader > MAX_PLAYLIST_BYTES) {
           res.status(413).json({ error: 'Tệp playlist m3u8 vượt quá giới hạn kích thước.' });
           return;
@@ -259,6 +271,12 @@ export function createHlsProxyHandler({ enabled = true } = {}) {
         const text = await response.text();
         if (Buffer.byteLength(text, 'utf8') > MAX_PLAYLIST_BYTES) {
           res.status(413).json({ error: 'Tệp playlist m3u8 vượt quá giới hạn kích thước.' });
+          return;
+        }
+        if (/^\s*<(?:!doctype|html)\b/i.test(text)) {
+          res.status(422).json({
+            error: 'Link trả về trang HTML thay vì tệp playlist .m3u8 trực tiếp.',
+          });
           return;
         }
         const rewritten = rewriteM3u8Playlist(text, finalUrl, '/api/hls-proxy');
@@ -274,6 +292,80 @@ export function createHlsProxyHandler({ enabled = true } = {}) {
         return;
       }
 
+      if (!response.body) {
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.status(response.status).end();
+        return;
+      }
+
+      // Inspect first chunk for disguised #EXTM3U playlists (e.g. .txt or extensionless URLs)
+      if (maybeDisguisedPlaylist) {
+        const reader = response.body.getReader();
+        const first = await reader.read();
+        const firstChunk = first.value ? Buffer.from(first.value) : Buffer.alloc(0);
+        const headSample = firstChunk.subarray(0, 64).toString('utf8');
+
+        if (looksLikeM3u8Content(headSample)) {
+          const chunks = [firstChunk];
+          let totalBytes = firstChunk.length;
+          while (!first.done) {
+            const next = await reader.read();
+            if (next.done) break;
+            const buf = Buffer.from(next.value);
+            totalBytes += buf.length;
+            if (totalBytes > MAX_PLAYLIST_BYTES) {
+              reader.cancel().catch(() => {});
+              res.status(413).json({ error: 'Tệp playlist m3u8 vượt quá giới hạn kích thước.' });
+              return;
+            }
+            chunks.push(buf);
+          }
+          const playlistText = Buffer.concat(chunks).toString('utf8');
+          const rewritten = rewriteM3u8Playlist(playlistText, finalUrl, '/api/hls-proxy');
+          res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.status(200).send(rewritten);
+          return;
+        }
+
+        // Not a playlist — forward the peeked first chunk plus the remaining stream
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cache-Control', 'public, max-age=60');
+        const contentRange = response.headers.get('content-range');
+        if (contentRange) {
+          res.setHeader('Content-Range', contentRange);
+        }
+        if (contentLengthHeader > 0 && !contentEncoding) {
+          res.setHeader('Content-Length', String(contentLengthHeader));
+        }
+        res.status(response.status);
+        if (firstChunk.length > 0) {
+          res.write(firstChunk);
+        }
+        let transferred = firstChunk.length;
+        try {
+          while (!first.done) {
+            const next = await reader.read();
+            if (next.done) break;
+            const buf = Buffer.from(next.value);
+            transferred += buf.length;
+            if (transferred > MAX_SEGMENT_BYTES) {
+              reader.cancel().catch(() => {});
+              res.end();
+              return;
+            }
+            res.write(buf);
+          }
+          res.end();
+        } catch {
+          res.end();
+        }
+        return;
+      }
+
       res.setHeader('Content-Type', contentType);
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Cache-Control', 'public, max-age=60');
@@ -281,15 +373,10 @@ export function createHlsProxyHandler({ enabled = true } = {}) {
       if (contentRange) {
         res.setHeader('Content-Range', contentRange);
       }
-      if (contentLengthHeader > 0) {
+      if (contentLengthHeader > 0 && !contentEncoding) {
         res.setHeader('Content-Length', String(contentLengthHeader));
       }
       res.status(response.status);
-
-      if (!response.body) {
-        res.end();
-        return;
-      }
 
       let transferred = 0;
       const nodeStream = Readable.fromWeb(response.body);
