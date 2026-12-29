@@ -1,6 +1,6 @@
-import { computeTargetTime, evaluateDriftCorrection } from '/js/syncMath.js?v=5';
-import { HlsCinemaPlayer, unwrapStreamUrl } from '/js/player.js?v=5';
-import { RoomSyncClient } from '/js/sync.js?v=5';
+import { computeTargetTime, evaluateDriftCorrection } from '/js/syncMath.js?v=6';
+import { HlsCinemaPlayer, unwrapStreamUrl } from '/js/player.js?v=6';
+import { RoomSyncClient } from '/js/sync.js?v=6';
 
 const STORAGE_NAME_KEY = 'rapchung_display_name';
 
@@ -884,6 +884,58 @@ function stopDriftWatchdog() {
   }
 }
 
+// ================= ANTI-SLEEP (SCREEN WAKE LOCK + SERVER KEEP-ALIVE) =================
+
+async function requestScreenWakeLock() {
+  if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+  if (state.wakeLockSentinel) return;
+  try {
+    const sentinel = await navigator.wakeLock.request('screen');
+    state.wakeLockSentinel = sentinel;
+    sentinel.addEventListener('release', () => {
+      if (state.wakeLockSentinel === sentinel) {
+        state.wakeLockSentinel = null;
+      }
+    });
+  } catch {
+    // Non-fatal (battery saver or unsupported browser context)
+  }
+}
+
+async function releaseScreenWakeLock() {
+  const sentinel = state.wakeLockSentinel;
+  state.wakeLockSentinel = null;
+  if (sentinel) {
+    try {
+      await sentinel.release();
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+function startRoomKeepAlive() {
+  stopRoomKeepAlive();
+  // Send a lightweight HTTP ping every 8 minutes while watching so Render sees active HTTP traffic
+  state.keepAliveTimer = window.setInterval(() => {
+    fetch('/api/ping', { method: 'GET', cache: 'no-store' }).catch(() => {});
+  }, 8 * 60 * 1000);
+}
+
+function stopRoomKeepAlive() {
+  if (state.keepAliveTimer) {
+    window.clearInterval(state.keepAliveTimer);
+    state.keepAliveTimer = null;
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.room) {
+    requestScreenWakeLock();
+    syncClient.send({ type: 'sync_request' });
+  }
+});
+
 // ================= ROOM RENDERERS =================
 
 function renderNowPlaying() {
@@ -914,10 +966,14 @@ function enterRoomState(memberId, room) {
 
   applyAuthoritativePlayback(room.playback, { forceSeek: true, allowSourceLoad: true });
   startDriftWatchdog();
+  startRoomKeepAlive();
+  requestScreenWakeLock();
 }
 
 function exitToLobby() {
   stopDriftWatchdog();
+  stopRoomKeepAlive();
+  releaseScreenWakeLock();
   player.clearSource();
   player.clearSubtitle();
   el.clearSubtitleBtn.classList.add('hidden');

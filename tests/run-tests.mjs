@@ -18,6 +18,7 @@ import {
   normalizeMovieDetailPayload,
   normalizeMovieListPayload,
 } from '../src/movieApi.js';
+import { buildAntiSleepPingUrl, createAntiSleepController } from '../src/antiSleep.js';
 import { createAppServer } from '../src/server.js';
 import { convertSrtToVtt, unwrapStreamUrl as unwrapClientStreamUrl } from '../public/js/player.js';
 
@@ -403,6 +404,55 @@ async function run() {
       assert.equal(detailRes.status, 200);
       const detailData = await detailRes.json();
       assert.equal(detailData.servers[0].episodes[0].name, 'Tập 01');
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  // 7. Anti-sleep self-ping controller & /api/ping endpoints
+  await test('antiSleep: builds ping URL, tracks self-ping status, and serves GET/HEAD /api/ping', async () => {
+    assert.equal(
+      buildAntiSleepPingUrl('https://watch-together-m3u8-s9rj.onrender.com'),
+      'https://watch-together-m3u8-s9rj.onrender.com/api/ping'
+    );
+    assert.equal(
+      buildAntiSleepPingUrl('https://watch-together-m3u8-s9rj.onrender.com/api/health'),
+      'https://watch-together-m3u8-s9rj.onrender.com/api/health'
+    );
+    assert.equal(buildAntiSleepPingUrl('ftp://invalid.local'), '');
+
+    const calls = [];
+    const ctrl = createAntiSleepController({
+      enabled: true,
+      targetBaseUrl: 'https://example.onrender.com',
+      intervalMs: 600000,
+      fetchImpl: async (url) => {
+        calls.push(url);
+        return { ok: true, status: 200 };
+      },
+    });
+    assert.equal(ctrl.start(), true);
+    assert.equal(ctrl.getStatus().active, true);
+    const status = await ctrl.pingOnce();
+    assert.equal(status.pingCount, 1);
+    assert.equal(status.lastStatus, 200);
+    assert.equal(status.lastError, null);
+    assert.deepEqual(calls, ['https://example.onrender.com/api/ping']);
+    ctrl.stop();
+    assert.equal(ctrl.getStatus().active, false);
+
+    const { server } = createAppServer({ enableProxy: true, antiSleep: ctrl });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    try {
+      const headRes = await fetch(`http://127.0.0.1:${port}/api/ping`, { method: 'HEAD' });
+      assert.equal(headRes.status, 200);
+
+      const getRes = await fetch(`http://127.0.0.1:${port}/api/ping`);
+      assert.equal(getRes.status, 200);
+      const pingJson = await getRes.json();
+      assert.equal(pingJson.ok, true);
+      assert.equal(pingJson.antiSleep.pingCount, 1);
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }

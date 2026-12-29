@@ -13,3 +13,7 @@ services:
         value: production
       - key: ENABLE_HLS_PROXY
         value: "true"
+      - key: ANTI_SLEEP_ENABLED
+        value: "true"
+      - key: ANTI_SLEEP_INTERVAL_MS
+        value: "600000"

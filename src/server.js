@@ -6,6 +6,7 @@ import express from 'express';
 import { WebSocketServer } from 'ws';
 import { createHlsProxyHandler } from './hlsProxy.js';
 import { createMovieApiClient } from './movieApi.js';
+import { createAntiSleepController } from './antiSleep.js';
 import {
   DEMO_STREAMS,
   RoomManager,
@@ -27,6 +28,7 @@ const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
 export function createAppServer({
   enableProxy = process.env.ENABLE_HLS_PROXY !== 'false',
   movieApi = createMovieApiClient(),
+  antiSleep = createAntiSleepController(),
 } = {}) {
   const app = express();
   const roomManager = new RoomManager();
@@ -55,6 +57,23 @@ export function createAppServer({
     res.status(204).end();
   });
 
+  // Lightweight anti-sleep keep-alive endpoints (for self-ping, viewer tabs, or UptimeRobot/Cron-job)
+  app.head('/api/ping', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).end();
+  });
+
+  app.get('/api/ping', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({
+      ok: true,
+      ts: Date.now(),
+      rooms: roomManager.rooms.size,
+      uptimeSec: Math.round(process.uptime()),
+      antiSleep: antiSleep.getStatus(),
+    });
+  });
+
   // Health check endpoint for Render
   app.get('/api/health', (_req, res) => {
     res.status(200).json({
@@ -62,6 +81,7 @@ export function createAppServer({
       rooms: roomManager.rooms.size,
       proxyEnabled: enableProxy,
       uptimeSec: Math.round(process.uptime()),
+      antiSleep: antiSleep.getStatus(),
     });
   });
 
@@ -573,9 +593,10 @@ export function createAppServer({
   server.on('close', () => {
     clearInterval(heartbeatTimer);
     clearInterval(cleanupTimer);
+    antiSleep.stop();
   });
 
-  return { app, server, wss, roomManager };
+  return { app, server, wss, roomManager, antiSleep };
 }
 
 // Start server directly when executed as main entrypoint
@@ -585,13 +606,20 @@ const isDirectRun =
 if (isDirectRun) {
   const port = Number(process.env.PORT) || 8080;
   const host = process.env.HOST || '0.0.0.0';
-  const { server } = createAppServer();
+  const { server, antiSleep } = createAppServer();
 
   server.listen(port, host, () => {
     console.log(`Watch Together M3U8 server running at http://localhost:${port}`);
+    if (antiSleep.start()) {
+      const status = antiSleep.getStatus();
+      console.log(
+        `Anti-sleep keep-alive active: pinging ${status.pingUrl} every ${Math.round(status.intervalMs / 1000)}s`
+      );
+    }
   });
 
   const shutdown = () => {
+    antiSleep.stop();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 3000).unref();
   };
