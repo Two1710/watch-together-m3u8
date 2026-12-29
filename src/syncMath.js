@@ -8,8 +8,8 @@
 
 export const MIN_PLAYBACK_RATE = 0.25;
 export const MAX_PLAYBACK_RATE = 4.0;
-export const SOFT_DRIFT_THRESHOLD_SEC = 0.35;
-export const HARD_SEEK_THRESHOLD_SEC = 1.8;
+export const SOFT_DRIFT_THRESHOLD_SEC = 0.18;
+export const HARD_SEEK_THRESHOLD_SEC = 1.0;
 
 /**
  * Clamp and validate playback rate.
@@ -96,8 +96,8 @@ export function evaluateDriftCorrection({
   }
 
   if (absDrift >= SOFT_DRIFT_THRESHOLD_SEC) {
-    // Smooth catch-up: adjust rate up or down by 4%..7% depending on drift
-    const delta = Math.min(0.07, Math.max(0.04, absDrift * 0.04));
+    // Fast smooth catch-up: adjust playback rate by 6%..12% proportional to drift
+    const delta = Math.min(0.12, Math.max(0.06, absDrift * 0.14));
     const factor = driftSec > 0 ? 1 + delta : 1 - delta;
     return {
       action: 'rate',

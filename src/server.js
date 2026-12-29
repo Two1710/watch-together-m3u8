@@ -30,8 +30,9 @@ export function createAppServer({ enableProxy = process.env.ENABLE_HLS_PROXY !==
   app.disable('x-powered-by');
   app.use(express.json({ limit: '64kb' }));
 
-  // Serve hls.js locally so playback never depends on an external CDN
+  // Serve hls.js locally with long browser cache so returning loads are instant
   app.get('/vendor/hls.min.js', (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=86400');
     res.sendFile(HLS_DIST_FILE, (err) => {
       if (err && !res.headersSent) {
         res.status(404).send('hls.js bundle not found');
@@ -120,10 +121,14 @@ export function createAppServer({ enableProxy = process.env.ENABLE_HLS_PROXY !==
   });
 
   const server = http.createServer(app);
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
+
   const wss = new WebSocketServer({
     server,
     path: '/ws',
     maxPayload: 32 * 1024,
+    perMessageDeflate: false,
   });
 
   /** @type {Map<import('ws').WebSocket, { id: string, roomCode: string | null, isAlive: boolean }>} */
@@ -184,7 +189,10 @@ export function createAppServer({ enableProxy = process.env.ENABLE_HLS_PROXY !==
     });
   }
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
+    // Disable Nagle's algorithm so small sync frames flush immediately
+    req?.socket?.setNoDelay?.(true);
+
     const meta = {
       id: crypto.randomUUID(),
       roomCode: null,

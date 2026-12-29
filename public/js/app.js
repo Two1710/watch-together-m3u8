@@ -1,6 +1,6 @@
-import { computeTargetTime, evaluateDriftCorrection } from '/js/syncMath.js?v=3';
-import { HlsCinemaPlayer, unwrapStreamUrl } from '/js/player.js?v=3';
-import { RoomSyncClient } from '/js/sync.js?v=3';
+import { computeTargetTime, evaluateDriftCorrection } from '/js/syncMath.js?v=4';
+import { HlsCinemaPlayer, unwrapStreamUrl } from '/js/player.js?v=4';
+import { RoomSyncClient } from '/js/sync.js?v=4';
 
 const STORAGE_NAME_KEY = 'rapchung_display_name';
 
@@ -302,7 +302,7 @@ async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSo
   const targetTime = computeTargetTime(playback, serverNowMs);
 
   if (sourceChanged && allowSourceLoad) {
-    suppressLocalEvents(1200);
+    suppressLocalEvents(800);
     el.roomStreamUrlInput.value = playback.streamUrl;
     player.load(playback.streamUrl, {
       useProxy: playback.useProxy,
@@ -314,6 +314,8 @@ async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSo
   const video = el.videoPlayer;
   const baseRate = playback.playbackRate || 1;
   el.rateSelect.value = String(baseRate);
+  if ('preservesPitch' in video) video.preservesPitch = true;
+  if ('webkitPreservesPitch' in video) video.webkitPreservesPitch = true;
 
   const decision = evaluateDriftCorrection({
     localTime: Number.isFinite(video.currentTime) ? video.currentTime : 0,
@@ -324,7 +326,7 @@ async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSo
   });
 
   if (decision.action === 'seek') {
-    suppressLocalEvents(750);
+    suppressLocalEvents(420);
     if (video.readyState >= 1) {
       const safeSeek = Number.isFinite(video.duration)
         ? Math.min(decision.targetTime, Math.max(0, video.duration - 0.1))
@@ -334,7 +336,7 @@ async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSo
     video.playbackRate = baseRate;
   } else if (decision.action === 'rate') {
     video.playbackRate = decision.adjustedRate;
-    setSyncPill(`Đang bắt kịp (${decision.driftSec > 0 ? '+' : ''}${decision.driftSec.toFixed(1)}s)`, 'warn');
+    setSyncPill(`Đang bắt kịp (${decision.driftSec > 0 ? '+' : ''}${decision.driftSec.toFixed(2)}s)`, 'warn');
   } else {
     if (video.playbackRate !== baseRate) {
       video.playbackRate = baseRate;
@@ -347,7 +349,7 @@ async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSo
 
   if (playback.isPlaying) {
     if (video.paused) {
-      suppressLocalEvents(700);
+      suppressLocalEvents(420);
       try {
         await video.play();
         el.autoplayOverlay.classList.add('hidden');
@@ -358,7 +360,7 @@ async function applyAuthoritativePlayback(playback, { forceSeek = false, allowSo
   } else {
     el.autoplayOverlay.classList.add('hidden');
     if (!video.paused) {
-      suppressLocalEvents(700);
+      suppressLocalEvents(420);
       video.pause();
     }
   }
@@ -370,7 +372,7 @@ function startDriftWatchdog() {
     if (!state.room || !state.room.playback?.streamUrl) return;
     if (!el.videoPlayer || el.videoPlayer.readyState < 2 || el.videoPlayer.seeking) return;
     applyAuthoritativePlayback(state.room.playback, { forceSeek: false, allowSourceLoad: false });
-  }, 1500);
+  }, 500);
 }
 
 function stopDriftWatchdog() {
@@ -643,7 +645,7 @@ el.videoPlayer.addEventListener('pause', () => {
 el.videoPlayer.addEventListener('seeked', () => {
   if (!state.room || isSuppressingLocalEvents()) return;
   const now = Date.now();
-  if (now - state.lastSeekBroadcastAt < 250) return;
+  if (now - state.lastSeekBroadcastAt < 150) return;
   state.lastSeekBroadcastAt = now;
   syncClient.send({
     type: 'playback_action',
@@ -651,6 +653,21 @@ el.videoPlayer.addEventListener('seeked', () => {
     anchorTime: el.videoPlayer.currentTime,
     isPlaying: !el.videoPlayer.paused,
   });
+});
+
+// Immediately snap back into room lockstep right after a network buffering stall ends
+el.videoPlayer.addEventListener('waiting', () => {
+  if (state.room?.playback?.isPlaying) {
+    state.wasBuffering = true;
+    setSyncPill('Đang đệm video…', 'warn');
+  }
+});
+
+el.videoPlayer.addEventListener('playing', () => {
+  if (state.wasBuffering && state.room?.playback) {
+    state.wasBuffering = false;
+    applyAuthoritativePlayback(state.room.playback, { forceSeek: false, allowSourceLoad: false });
+  }
 });
 
 // Toolbar controls

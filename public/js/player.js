@@ -122,8 +122,14 @@ export class HlsCinemaPlayer {
       const hls = new HlsLib({
         enableWorker: true,
         lowLatencyMode: false,
-        backBufferLength: 60,
-        maxBufferLength: 30,
+        startFragPrefetch: true,
+        backBufferLength: 45,
+        maxBufferLength: 24,
+        maxBufferHole: 0.35,
+        nudgeOffset: 0.1,
+        nudgeMaxRetry: 5,
+        manifestLoadingTimeOut: 10000,
+        fragLoadingTimeOut: 12000,
         startPosition: Math.max(0, startPosition || 0),
       });
 
